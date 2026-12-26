@@ -1,6 +1,7 @@
 import * as core from './core.js';
 import { samplePob, guide as preset } from './sample.js';
 import { iconFor } from './icons.js';
+import { describe, refLabel, feedbackFile, feedbackName } from './feedback.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -13,9 +14,10 @@ const SHARE = { Amulet: 0.25, Gloves: 0.15, 'Ring 1': 0.15, 'Body Armour': 0.15,
 const S = {
   pob: samplePob, guideName: preset.name, variants: preset.variants, league: preset.league, variant: 'Oro Sacrifice Budget',
   money: { div: 100, ex: 0, chaos: 0 }, rates: { ex: 300, chaos: 0 }, reserve: 6,
-  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false,
+  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], from: '',
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
+if (S.tab === 'setup') S.tab = 'gear'; // setup was a tab once
 let saveFailed = false;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { if (!saveFailed) toast('Could not save. Changes will be lost when you close the app.'); saveFailed = true; } };
 
@@ -45,40 +47,107 @@ const biggest = () => live().filter((r) => SHARE[r.slot]).sort((a, b) => (1 - b.
 
 /* ---------- frame ---------- */
 function render() {
-  $('#who').innerHTML = build ? `<b>Level ${build.level} ${esc(build.cls)}</b><span>${esc(S.guideName)}: ${esc(S.variant)}</span>` : '<b>No build loaded</b>';
-  $('#tabs').innerHTML = [['setup', 'Setup'], ['gear', 'Gear'], ['plan', 'Buy list']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('');
-  $('#purse').innerHTML = `<b class="num">${fmt(spend())} div</b><span>to spend, ${fmt(+S.reserve || 0)} held back</span>`;
+  const chip = (name, title, sub) => `<button class="chip" data-pop="${name}" aria-haspopup="dialog" aria-expanded="${pop === name}"><b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
+  $('#who').innerHTML = chip('build', build ? `Level ${build.level} ${build.cls}` : 'No build loaded', 'Change build') + chip('guide', S.guideName, S.variant);
+  $('#tabs').innerHTML = [['gear', 'Gear'], ['plan', 'Buy list']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('');
+  $('#purse').innerHTML = `<label title="Your divine orbs. Click to change."><input id="balance" type="number" min="0" step="any" data-money="div" value="${esc(S.money.div)}" aria-label="Divine balance"> div</label>${chip('budget', `${fmt(spend())} to spend`, `${fmt(+S.reserve || 0)} held back`)}`;
   const top = $('.slots')?.scrollTop || 0;
-  $('#view').innerHTML = S.tab === 'setup' ? setupView() : S.tab === 'gear' ? gearView() : planView();
+  $('#view').innerHTML = S.tab === 'gear' ? gearView() : planView();
   if ($('.slots')) $('.slots').scrollTop = top;
-  if (S.tab === 'setup' && shot) drawShot();
+  if (pop === 'guide' || pop === 'budget') renderPop(); // the others hold text being typed
   save();
 }
 
-/* ---------- setup ---------- */
-const setupView = () => `<div class="setup">
-<section class="step"><div><h2>Build</h2><p>Paste a Path of Building code. On poe.ninja, open the character and use its Path of Building export.</p></div>
-<div><textarea id="pob" aria-label="Path of Building code" placeholder="Paste the code here" spellcheck="false"></textarea>
-<div class="row"><button class="main" data-act="pob">Load build</button><button data-act="sample">Use the sample build</button></div></div></section>
+/* ---------- dropdowns ---------- */
+const POPS = {
+  build: () => `<h2>Build</h2><p>Paste a Path of Building code. On poe.ninja, open the character and use its Path of Building export.</p>
+<textarea id="pob" aria-label="Path of Building code" placeholder="Paste the code here" spellcheck="false"></textarea>
+<div class="row"><button class="main" data-act="pob">Load build</button><button data-act="sample">Use the sample build</button></div>`,
 
-<section class="step"><div><h2>Guide</h2><p>Pick a stage of the guide. To use another guide, open its page, select all, copy, then paste it here. Each paste reads the stage that was open.</p></div>
-<div><div class="row"><label>Stage <select id="variant">${Object.keys(S.variants).map((v) => `<option ${v === S.variant ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+  guide: () => `<h2>Guide</h2><div class="row"><label>Stage <select id="variant">${Object.keys(S.variants).map((v) => `<option ${v === S.variant ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
 <span class="dim">${rows.length} targets, ${esc(S.league)}</span></div>
-<div id="guidebox" class="drop" tabindex="0" role="textbox" aria-label="Paste a guide page here">Click here, then paste a copied guide page or its trade links</div>
-<div class="row"><button data-act="preset">Go back to Ulf's guide</button></div></div></section>
+<p>To use another guide, open its page, select all, copy, then paste it here. Each paste reads the stage that was open.</p>
+<div id="guidebox" class="drop" tabindex="0" role="textbox" aria-label="Paste a guide page here">Paste a copied guide page or its trade links</div>
+<div class="row"><button data-act="preset">Go back to Ulf's guide</button></div>`,
 
-<section class="step"><div><h2>Budget</h2><p>Rates change daily. Check them before a big purchase. Currency with no rate is not counted.</p></div>
-<div><div class="row">${Object.keys(CUR).map((c) => `<label>${CUR[c]} <input type="number" min="0" step="any" data-money="${c}" value="${esc(S.money[c])}"></label>`).join('')}</div>
-<div class="row"><label>Exalted per divine <input type="number" min="0" step="any" data-rate="ex" value="${esc(S.rates.ex)}"></label>
-<label>Chaos per divine <input type="number" min="0" step="any" data-rate="chaos" value="${esc(S.rates.chaos || '')}"></label>
-<label>Hold back (div) <input type="number" min="0" step="any" id="reserve" value="${esc(S.reserve)}"></label></div></div></section>
-
-<section class="step"><div><h2>Currency screenshot</h2><p>Paste a screenshot of your currency tab (Win+Shift+S, then Ctrl+V). Drag a tight box around each stack number. The boxes are remembered for next time.</p></div>
-<div>${shot ? `<div class="row"><label>Box for <select id="boxcur">${Object.keys(CUR).map((c) => `<option value="${c}" ${c === boxCur ? 'selected' : ''}>${CUR[c]}${S.boxes[c] ? ' (set)' : ''}</option>`).join('')}</select></label>
+  budget: () => `<h2>Budget</h2><p>Rates change daily. Check them before a big purchase. Currency with no rate is not counted.</p>
+<div class="fields">${['ex', 'chaos'].map((c) => `<label>${CUR[c]} <input id="money-${c}" type="number" min="0" step="any" data-money="${c}" value="${esc(S.money[c])}"></label>
+<label>${CUR[c]} per divine <input id="rate-${c}" type="number" min="0" step="any" data-rate="${c}" value="${esc(S.rates[c] || '')}"></label>`).join('')}
+<label>Hold back (div) <input type="number" min="0" step="any" id="reserve" value="${esc(S.reserve)}"></label></div>
+<h3>Read it from a screenshot</h3>
+${shot ? `<p>Drag a tight box around each stack number. The boxes are remembered for next time.</p>
+<div class="row"><label>Box for <select id="boxcur">${Object.keys(CUR).map((c) => `<option value="${c}" ${c === boxCur ? 'selected' : ''}>${CUR[c]}${S.boxes[c] ? ' (set)' : ''}</option>`).join('')}</select></label>
 <button class="main" data-act="read" ${Object.keys(S.boxes).length ? '' : 'disabled'}>Read numbers</button><button data-act="noshot">Remove screenshot</button></div>
-<canvas id="shot"></canvas><div id="found">${foundView()}</div>`
-    : '<div class="drop">Paste a screenshot anywhere on this page</div>'}</div></section></div>`;
+<div id="found">${foundView()}</div><canvas id="shot"></canvas>`
+    : '<div class="drop">Copy your currency tab with Win+Shift+S, then press Ctrl+V</div>'}`,
 
+  feedback: () => `<h2>Give feedback</h2>
+${fb.ref ? `<p class="about">About: <b>${esc(refLabel(fb.ref))}</b> <button class="link" data-act="unref">Remove</button></p>` : '<p>Hold Ctrl and right-click anything in the app to point at it.</p>'}
+<div class="row"><label>Type <select id="fbkind">${['Problem', 'Idea', 'Other'].map((k) => `<option ${k === fb.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label></div>
+<textarea id="fbtext" aria-label="Your note" placeholder="What happened, or what would you like?">${esc(fb.text)}</textarea>
+<div class="row"><button data-act="note">Add note</button></div>
+${S.notes.length ? `<div class="notes">${S.notes.map((n) => `<div><div><b>${esc(n.kind)}</b> ${esc(n.text)}${n.where ? `<small>${esc(refLabel(n.where))}</small>` : ''}</div><button class="link" data-note="${esc(n.id)}">Remove</button></div>`).join('')}</div>` : ''}
+<div class="row"><label>Your name <input id="fbname" value="${esc(S.from)}" maxlength="40"></label><button class="main" data-act="savenotes">Save file</button></div>
+<p>This saves your notes as one file for you to send on. Nothing is sent for you. It holds your name, notes, what you pointed at, and which build and guide were open.</p>`,
+};
+const fb = { text: '', kind: 'Problem', ref: null };
+let pop = '';
+let popAt = null; // where a right-click opened it; otherwise it hangs from its button
+
+function renderPop() {
+  const box = $('#pop'), y = box.scrollTop;
+  box.innerHTML = POPS[pop]();
+  box.className = `${pop}${pop === 'budget' && shot ? ' wide' : ''}`;
+  if (pop === 'budget' && shot) drawShot();
+  const a = popAt || (() => { const r = $(`[data-pop=${pop}]`).getBoundingClientRect(); return { x: r.left, y: r.bottom + 6 }; })();
+  box.style.maxHeight = `${innerHeight - 60}px`;
+  box.style.left = `${Math.max(12, Math.min(a.x, innerWidth - box.offsetWidth - 12))}px`;
+  box.style.top = `${Math.max(40, Math.min(a.y, innerHeight - box.offsetHeight - 12))}px`;
+  box.scrollTop = y;
+}
+async function openPop(name, at = null) {
+  pop = name; popAt = at;
+  $('#pop').hidden = false;
+  $('#pop').scrollTop = 0;
+  renderPop();
+  document.querySelectorAll('[data-pop]').forEach((b) => b.setAttribute('aria-expanded', b.dataset.pop === pop));
+  $('#pop').setAttribute('aria-label', $('#pop h2').textContent);
+  ($('#pop textarea') || $('#pop select, #pop input') || $('#pop')).focus({ preventScroll: true });
+  const still = await window.desktop.tradeCover();
+  if (still) $('#tradebox').style.backgroundImage = `url(${still})`;
+  placeTrade();
+}
+function closePop() {
+  if (!pop) return;
+  if ($('#pop').contains(document.activeElement)) document.activeElement.blur(); // commits a half-typed number
+  const back = $(`[data-pop=${pop}]`);
+  pop = ''; popAt = null;
+  $('#pop').hidden = true;
+  document.querySelector('.marked')?.classList.remove('marked');
+  document.querySelectorAll('[data-pop]').forEach((b) => b.setAttribute('aria-expanded', false));
+  if (document.activeElement === document.body) back?.focus({ preventScroll: true });
+  placeTrade();
+}
+
+/* ---------- feedback ---------- */
+function feedbackOn(ref, at) { fb.ref = ref; openPop('feedback', at); }
+document.addEventListener('contextmenu', (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  if (pop === 'feedback' && e.target.closest('#pop')) return;
+  const screen = e.target.closest('#pop') ? `${$('#pop h2').textContent} dropdown` : e.target.closest('#titlebar, header') ? 'Top bar' : e.target.closest('#trade') ? 'Trade pane' : S.tab === 'gear' ? 'Gear' : 'Buy list';
+  const ref = { ...describe(e.target, { screen, slot: S.slot }), x: Math.round(e.clientX), y: Math.round(e.clientY), window: `${innerWidth}x${innerHeight}` };
+  document.querySelector('.marked')?.classList.remove('marked');
+  e.target.classList.add('marked');
+  feedbackOn(ref, { x: e.clientX, y: e.clientY });
+});
+window.desktop.onTradeFeedback(({ x, y, url }) => {
+  const b = $('#tradebox').getBoundingClientRect(), at = { x: b.x + x * b.width, y: b.y + y * b.height };
+  feedbackOn({ screen: 'Trade pane', slot: S.slot, text: 'Trade site page', page: url, x: Math.round(at.x), y: Math.round(at.y), window: `${innerWidth}x${innerHeight}` }, at);
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'fbtext') fb.text = e.target.value; });
+
+/* ---------- currency screenshot ---------- */
 let boxCur = 'div';
 let found = null;
 const foundView = () => !found ? '' : `<div class="panel"><h3>Check these before using them</h3><div class="row">${Object.entries(found).map(([c, f]) => `<label>${CUR[c]} <input type="number" min="0" data-found="${c}" value="${esc(f.text)}"></label>${f.text === '' ? '<span class="bad">Not readable. Type it in.</span>' : f.unsure ? '<span class="warn">Unsure</span>' : ''}`).join('')}<button class="main" data-act="usefound">Use as budget</button></div></div>`;
@@ -134,7 +203,7 @@ function slotView(slot, x, current) {
 <span class="match">${pct(x.score)}</span>${n ? `<span class="listed">${n}</span>` : ''}<span class="bar ${full ? 'full' : ''}"><i style="width:${pct(x.score)}"></i></span></button>`;
 }
 function gearView() {
-  if (!build || !rows.length) return '<div class="empty"><h2>Load a build and a guide first</h2><button class="main" data-tab="setup">Open setup</button></div>';
+  if (!build || !rows.length) return '<div class="empty"><h2>Load a build and a guide first</h2><button class="main" data-pop="build">Load a build</button></div>';
   const r = rows.find((x) => x.slot === S.slot) || rows[0], extra = rows.filter((x) => !PLACE[x.slot]).sort((a, b) => a.slot.localeCompare(b.slot, 'en', { numeric: true }));
   return `<div class="gear"><div class="slots"><div class="board">${Object.keys(PLACE).map((slot) => slotView(slot, rows.find((y) => y.slot === slot), slot === r.slot)).join('')}</div>
 ${extra.length ? `<div class="more">${extra.map((x) => slotView(x.slot, x, x === r)).join('')}</div>` : ''}
@@ -159,7 +228,7 @@ ${r.target.stats.length ? `<div class="scroll"><table><thead><tr><th>Search</th>
 ${r.target.stats.length > 1 ? `<label>Match <select id="need">${Array.from({ length: on }, (_, i) => on - i).map((n) => `<option value="${n}" ${n === Math.min(s.need, on) ? 'selected' : ''}>${n === on ? `all ${on}` : `any ${n} of ${on}`}</option>`).join('')}</select></label>
 <label>Minimums at <input type="range" id="loosen" min="0.5" max="1" step="0.05" value="${s.loosen}"><output class="num">${pct(s.loosen)}</output></label>` : ''}</div>
 <div class="row"><button class="main" data-act="search">Search trade site</button><span class="dim">Too few results? Match fewer stats or lower the minimums.</span></div></div>
-<div class="panel"><h3>Add listings</h3><textarea id="listing" aria-label="Copied item text" placeholder="Paste copied item text here. You can paste several items at once." spellcheck="false"></textarea>
+<div class="panel"><div><h3>Compare listings</h3><p class="dim">Copy items from the trade site and paste them here with their prices. The Buy list then picks the best set for your budget.</p></div><textarea id="listing" aria-label="Copied item text" placeholder="Paste copied item text here. You can paste several items at once." spellcheck="false"></textarea>
 <div class="row"><label>Price <input type="number" min="0" step="any" id="price"></label><select id="cur" aria-label="Currency">${Object.keys(CUR).map((c) => `<option value="${c}">${CUR[c]}</option>`).join('')}</select><button data-act="add">Add to ${esc(r.slot)}</button></div></div>
 ${cands.length ? candTable(cands, r) : ''}`;
 }
@@ -195,9 +264,11 @@ ${todo.length ? `<div><h2>Slots with no listings</h2><div class="scroll"><table>
 const setSplit = (v) => { S.split = Math.min(0.7, Math.max(0.25, v)); document.documentElement.style.setProperty('--split', S.split * 100 + 'vw'); };
 let dragging = false; // hidden while dragging, so it cannot swallow the pointer
 const placeTrade = () => {
-  if ($('#trade').hidden) return;
   const { x, y, width, height } = $('#tradebox').getBoundingClientRect();
-  window.desktop.tradeBounds(dragging ? null : { x, y, width, height });
+  const p = pop && $('#pop').getBoundingClientRect();
+  const under = p && p.right > x && p.bottom > y;
+  if (!under) $('#tradebox').style.backgroundImage = '';
+  window.desktop.tradeBounds(dragging || under ? null : { x, y, width, height });
 };
 new ResizeObserver(placeTrade).observe($('#tradebox'));
 addEventListener('resize', placeTrade);
@@ -207,26 +278,15 @@ const tradeView = () => {
 };
 async function openTrade(url) {
   tradeView();
-  $('#trade').hidden = $('#split').hidden = false;
-  document.body.classList.add('trading');
   document.querySelectorAll('#tradebar button').forEach((b) => (b.disabled = false));
   $('#tradehost').textContent = 'Loading';
   await window.desktop.tradeOpen(url);
   placeTrade();
   $('#listing')?.closest('.panel').scrollIntoView({ block: 'nearest' });
 }
-function closeTrade() {
-  $('#trade').hidden = $('#split').hidden = true;
-  document.body.classList.remove('trading');
-  window.desktop.tradeDo('close');
-  idleTrade();
-}
-function idleTrade() {
-  document.querySelectorAll('#tradebar button:not([data-trade=close])').forEach((b) => (b.disabled = true));
-  $('#tradehost').textContent = 'No search yet';
-}
+document.querySelectorAll('#tradebar button').forEach((b) => (b.disabled = true)); // until the first search
+$('#tradehost').textContent = 'No search yet';
 $('[data-trade=view]').textContent = S.fullPage ? 'Results only' : 'Full page';
-idleTrade();
 window.desktop.onTradeState((s) => {
   $('#tradehost').textContent = s.loading ? `Loading ${s.host}` : s.host;
   $('#tradehost').title = s.title;
@@ -243,9 +303,9 @@ const row = () => rows.find((r) => r.slot === S.slot) || rows[0];
 const acts = {
   async pob() {
     const old = S.pob; S.pob = $('#pob').value;
-    try { await load(); S.cands = []; S.keep = {}; S.tab = 'gear'; render(); toast('Build loaded'); } catch (e) { S.pob = old; await load(); toast(e.message); }
+    try { await load(); S.cands = []; S.keep = {}; S.tab = 'gear'; closePop(); render(); toast('Build loaded'); } catch (e) { S.pob = old; await load(); toast(e.message); }
   },
-  async sample() { S.pob = samplePob; S.cands = []; S.keep = {}; await load(); render(); toast('Sample build loaded'); },
+  async sample() { S.pob = samplePob; S.cands = []; S.keep = {}; await load(); closePop(); render(); toast('Sample build loaded'); },
   async preset() { Object.assign(S, { variants: preset.variants, guideName: preset.name, league: preset.league, variant: 'Oro Sacrifice Budget', cands: [], keep: {}, caps: {} }); await load(); render(); },
   async search() {
     const r = row(), s = searchOf(r);
@@ -260,6 +320,22 @@ const acts = {
     for (const item of items) S.cands.push({ id: ++id, slot: r.slot, item, price: item.price || { amount: +price, currency: $('#cur').value } });
     render(); toast(`${items.length} added to ${r.slot}`);
   },
+  unref() { fb.ref = null; document.querySelector('.marked')?.classList.remove('marked'); renderPop(); },
+  note() {
+    if (!fb.text.trim()) return toast('Write a note first.');
+    S.notes.push({ id: crypto.randomUUID().slice(0, 8), at: new Date().toISOString(), kind: fb.kind, text: fb.text.trim(), ...(fb.ref ? { where: fb.ref } : {}), using: { build: build ? `Level ${build.level} ${build.cls}` : '', guide: S.guideName, stage: S.variant, league: S.league } });
+    fb.text = ''; fb.ref = null;
+    save(); renderPop(); $('#fbtext').focus();
+  },
+  async savenotes() {
+    S.from = $('#fbname').value;
+    if (fb.text.trim()) acts.note();
+    if (!S.notes.length) return toast('Write a note first.');
+    const name = await window.desktop.saveFeedback(feedbackName(S.from), JSON.stringify(feedbackFile({ version: await window.desktop.version(), from: S.from, notes: S.notes }), null, 2)).catch(() => null);
+    if (name === null) return toast('That file could not be saved. Try another folder.');
+    if (!name) return;
+    save(); toast(`Saved ${name}. Send that file on.`);
+  },
   noshot() { shot = null; found = null; render(); },
   async read() {
     found = {};
@@ -271,14 +347,19 @@ const acts = {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
-  if (d.trade) { if (d.trade === 'close') closeTrade(); else if (d.trade === 'view') { S.fullPage = !S.fullPage; tradeView(); save(); } else window.desktop.tradeDo(d.trade); return; }
+  if (d.trade) { if (d.trade === 'view') { S.fullPage = !S.fullPage; tradeView(); save(); } else window.desktop.tradeDo(d.trade); return; }
+  if (d.pop) { if (pop === d.pop) closePop(); else openPop(d.pop); return; }
+  if (d.note) { S.notes = S.notes.filter((n) => n.id !== d.note); save(); renderPop(); return; }
   if (d.tab) { S.tab = d.tab; render(); $('main').scrollTop = 0; }
   else if (d.slot) { S.slot = d.slot; S.tab = 'gear'; render(); $('.detail').scrollTop = 0; }
   else if (d.del) { S.cands = S.cands.filter((c) => c.id !== +d.del); render(); }
   else if (d.act) await acts[d.act]();
 });
 document.addEventListener('change', async (e) => {
-  const t = e.target, d = t.dataset, n = Math.max(0, +t.value || 0);
+  const t = e.target, d = t.dataset;
+  if (t.id === 'fbkind') { fb.kind = t.value; return; }
+  if (t.id === 'fbname') { S.from = t.value; save(); return; }
+  const n = Math.max(0, +t.value || 0);
   if (t.id === 'variant') { S.variant = t.value; S.cands = []; S.keep = {}; await load(); }
   else if (d.money) S.money[d.money] = n;
   else if (d.rate) S.rates[d.rate] = n;
@@ -293,19 +374,35 @@ document.addEventListener('change', async (e) => {
   else if (t.id === 'boxcur') { boxCur = t.value; return; }
   else return;
   // Keep half-typed listing text when another control changes.
-  const draft = $('#listing')?.value, price = $('#price')?.value, cur = $('#cur')?.value, y = $('.detail')?.scrollTop, my = $('main').scrollTop, id = t.id;
+  await settled();
+  const draft = $('#listing')?.value, price = $('#price')?.value, cur = $('#cur')?.value, y = $('.detail')?.scrollTop, my = $('main').scrollTop, at = keyOf(document.activeElement);
   render();
   if ($('#listing') && draft != null) { $('#listing').value = draft; $('#price').value = price; $('#cur').value = cur; $('.detail').scrollTop = y; }
   $('main').scrollTop = my;
-  if (id) document.getElementById(id)?.focus({ preventScroll: true });
+  if (at) $(at)?.focus({ preventScroll: true });
 });
+// A number commits as the next control is pressed or tabbed to. Redrawing straight away would swallow that press.
+let pressing = false;
+document.addEventListener('pointerdown', (e) => {
+  pressing = true;
+  if (pop && !e.target.closest('#pop, [data-pop]')) closePop();
+}, true);
+addEventListener('pointerup', () => { pressing = false; }, true);
+addEventListener('pointercancel', () => { pressing = false; }, true);
+const settled = async () => {
+  if (pressing) await new Promise((r) => { addEventListener('pointerup', r, { once: true }); addEventListener('pointercancel', r, { once: true }); });
+  await new Promise((r) => setTimeout(r));
+};
+const keyOf = (el) => (el?.id ? `#${el.id}` : Object.entries(el?.dataset || {}).slice(0, 1).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`)[0]);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pop) closePop(); });
+addEventListener('resize', () => { if (pop) renderPop(); });
+
 document.addEventListener('paste', async (e) => {
-  if (S.tab !== 'setup') return;
   const img = [...e.clipboardData.items].find((i) => i.type.startsWith('image/'));
   const typing = /^(TEXTAREA|INPUT)$/.test(e.target.tagName);
   const html = e.clipboardData.getData('text/html') + '\n' + e.clipboardData.getData('text/plain');
-  if (img && !/trade/.test(html)) { e.preventDefault(); shot = await createImageBitmap(img.getAsFile()); found = null; render(); return; }
-  if (typing) return;
+  if (img && !/trade/.test(html)) { e.preventDefault(); shot = await createImageBitmap(img.getAsFile()); found = null; if (pop === 'budget') renderPop(); else openPop('budget'); return; }
+  if (typing || pop !== 'guide') return;
   e.preventDefault();
   const links = await core.decodeTradeLinks(html);
   if (!links.length) return toast('No trade links found in that. Select the whole guide page, copy it, and paste again.');
@@ -324,7 +421,7 @@ document.addEventListener('pointerup', (e) => {
   const r = rect(drag, at(e)); drag = null;
   if (r.w * shot.width < 4 || r.h * shot.height < 4) return drawShot();
   S.boxes[boxCur] = r; boxCur = Object.keys(CUR).find((c) => !S.boxes[c]) || boxCur;
-  const y = $('main').scrollTop; render(); $('main').scrollTop = y;
+  save(); renderPop();
 });
 
 try { await load(); } catch (e) { S.pob = samplePob; await load(); toast(e.message); }

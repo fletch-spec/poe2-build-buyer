@@ -4,6 +4,7 @@ import * as c from '../src/core.js';
 import { samplePob, guide } from '../src/sample.js';
 import { readNumber, stop } from '../ocr.cjs';
 import { iconFor } from '../src/icons.js';
+import { feedbackFile, feedbackName, refLabel } from '../src/feedback.js';
 import { readFileSync } from 'node:fs';
 
 const build = c.parseBuild(await c.decodePob(samplePob));
@@ -94,4 +95,13 @@ test('finds item pictures by name, base, or the base inside a magic name', () =>
   assert.match(iconFor(build.slots.Boots), /^https:\/\/web\.poecdn\.com\//);
   assert.equal(iconFor({ rarity: 'UNIQUE', name: 'Not A Real Item', base: 'Solar Amulet' }), ''); // never show the wrong item
   assert.equal(iconFor(undefined), '');
+});
+test('feedback files carry the notes and a tidy name', () => {
+  const now = new Date(2026, 11, 26, 9);
+  assert.equal(feedbackName(' Sam P! ', now), 'build-buyer-feedback-sam-p-2026-12-26.json');
+  assert.equal(feedbackName('', now), 'build-buyer-feedback-2026-12-26.json');
+  assert.equal(feedbackName('../../x', now), 'build-buyer-feedback-x-2026-12-26.json');
+  assert.equal(refLabel({ screen: 'Gear', slot: 'Boots', area: undefined, text: 'Boots' }), 'Gear › Boots');
+  const f = feedbackFile({ version: '0.1.0', from: ' Sam ', notes: [{ id: 'a', text: 'hi' }], now });
+  assert.deepEqual([f.app, f.version, f.from, f.notes.length], ['Build Buyer', '0.1.0', 'Sam', 1]);
 });

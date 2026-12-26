@@ -7,7 +7,8 @@
 <title>Build Buyer</title>
 <link rel="stylesheet" href="src/style.css">
 </head>
-<body class="trading">
+<body>
+<div id="titlebar"><span>Build Buyer</span><button data-pop="feedback" aria-haspopup="dialog" title="Or hold Ctrl and right-click anything">Give feedback</button></div>
 <header>
   <div id="who"></div>
   <nav id="tabs" role="tablist"></nav>
@@ -21,11 +22,12 @@
     <button data-trade="back" aria-label="Back" title="Back">&#8592;</button><button data-trade="forward" aria-label="Forward" title="Forward">&#8594;</button><button data-trade="reload" aria-label="Reload" title="Reload">&#8635;</button>
     <span id="tradehost"></span>
     <button data-trade="smaller" aria-label="Make the page smaller" title="Smaller">&#8722;</button><button data-trade="larger" aria-label="Make the page larger" title="Larger">+</button>
-    <button data-trade="view"></button><button data-trade="external">Open in browser</button><button data-trade="close">Close</button>
+    <button data-trade="view"></button><button data-trade="external">Open in browser</button>
   </div>
   <div id="tradebox"><p class="dim">Listings show here. Pick a slot, then press Search trade site.</p></div>
 </section>
 </div>
+<div id="pop" role="dialog" tabindex="-1" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="src/app.js"></script>
 </body>

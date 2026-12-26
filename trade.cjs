@@ -79,14 +79,8 @@ exports.attach = (win, openExternal) => {
     const wc = view.webContents, h = wc.navigationHistory;
     win.webContents.send('trade-state', { host: parse(wc.getURL())?.host || '', title: wc.getTitle(), loading: wc.isLoading(), back: h.canGoBack(), forward: h.canGoForward() });
   };
-  const close = () => {
-    if (!view) return;
-    const old = view; view = null;
-    win.contentView.removeChildView(old);
-    old.webContents.close();
-  };
   const create = () => {
-    view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    view = new WebContentsView({ webPreferences: { session: ses, preload: path.join(__dirname, 'trade-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     view.setBackgroundColor('#080706');
     style = null;
     view.setVisible(false); // until the app says where it goes
@@ -113,8 +107,18 @@ exports.attach = (win, openExternal) => {
     if (ok) { const z = win.webContents.getZoomFactor(); view.setBounds({ x: Math.round(b.x * z), y: Math.round(b.y * z), width: Math.round(b.width * z), height: Math.round(b.height * z) }); fit(); }
     view.setVisible(!!ok);
   });
+  // The page always draws above the app, so a dropdown needs it out of the way. A still picture stands in for it.
+  ipcMain.handle('trade-cover', async () => {
+    if (!view?.getVisible()) return '';
+    const still = await Promise.race([view.webContents.capturePage().then((i) => i.toDataURL(), () => ''), new Promise((r) => setTimeout(r, 400, ''))]);
+    return still;
+  });
+  // Ctrl + right-click starts a feedback note, here as in the rest of the app. Only the page address goes with it.
+  ipcMain.on('trade-click', (e, at) => {
+    if (e.sender !== view?.webContents || !Number.isFinite(at?.x) || !Number.isFinite(at?.y)) return;
+    win.webContents.send('trade-feedback', { ...at, url: view.webContents.getURL() });
+  });
   ipcMain.on('trade-do', (_e, what) => {
-    if (what === 'close') return close();
     if (what === 'results' || what === 'full') { compact = what === 'results'; return restyle(); }
     const wc = view?.webContents;
     if (!wc) return;

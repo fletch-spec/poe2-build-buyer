@@ -13,9 +13,11 @@ The first run downloads Electron.
 
 ## Use
 
-1. **Setup**: paste a Path of Building code, pick the guide stage and set your currency.
-2. **Gear**: pick a slot, press **Search trade site**, then paste listings back with their prices.
+1. **Top bar**: click the build, guide or budget to change it. Click the divine balance to type a new one.
+2. **Gear**: pick a slot, press **Search trade site**, then paste copied items under **Compare listings** with their prices.
 3. **Buy list**: shows the best set of listings within the budget.
+
+**Give feedback** in the title bar opens a note form. Hold Ctrl and right-click anything to attach it to the note. Your notes save as one JSON file to pass on. Nothing is sent for you.
 
 ## Limits
 
@@ -29,6 +31,7 @@ The first run downloads Electron.
 
 - `src/core.js`: decoding, scoring and planning, with no interface code
 - `src/app.js`: the interface
+- `src/feedback.js`: what a feedback note and file contain
 - `main.cjs`: the window and allowed links
 - `trade.cjs`: the trade pane. The sign-in is kept between runs, encrypted for your Windows account
 - `scripts/icons.mjs`: regenerates `src/icondata.js`, the list of picture addresses

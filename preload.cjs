@@ -4,5 +4,9 @@ contextBridge.exposeInMainWorld('desktop', {
   tradeOpen: (url) => ipcRenderer.invoke('trade-open', url),
   tradeBounds: (rect) => ipcRenderer.send('trade-bounds', rect),
   tradeDo: (what) => ipcRenderer.send('trade-do', what),
+  tradeCover: () => ipcRenderer.invoke('trade-cover'),
+  onTradeFeedback: (fn) => ipcRenderer.on('trade-feedback', (_e, r) => fn(r)),
+  saveFeedback: (name, text) => ipcRenderer.invoke('save-feedback', name, text),
+  version: () => ipcRenderer.invoke('version'),
   onTradeState: (fn) => ipcRenderer.on('trade-state', (_e, s) => fn(s)),
 });
