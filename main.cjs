@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, Menu, screen } = require('electron');
 const path = require('node:path');
 const { readNumber } = require('./ocr.cjs');
 const trade = require('./trade.cjs');
@@ -22,8 +22,9 @@ app.whenReady().then(() => {
     { role: 'editMenu' },
     { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
   ]));
+  const room = screen.getPrimaryDisplay().workAreaSize;
   const win = new BrowserWindow({
-    width: 1240, height: 840, minWidth: 760, minHeight: 560, backgroundColor: '#080706', title: 'Build Buyer',
+    width: Math.min(1640, room.width), height: Math.min(960, room.height), minWidth: 1100, minHeight: 560, backgroundColor: '#080706', title: 'Build Buyer',
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });

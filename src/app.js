@@ -209,6 +209,7 @@ async function openTrade(url) {
   tradeView();
   $('#trade').hidden = $('#split').hidden = false;
   document.body.classList.add('trading');
+  document.querySelectorAll('#tradebar button').forEach((b) => (b.disabled = false));
   $('#tradehost').textContent = 'Loading';
   await window.desktop.tradeOpen(url);
   placeTrade();
@@ -218,7 +219,14 @@ function closeTrade() {
   $('#trade').hidden = $('#split').hidden = true;
   document.body.classList.remove('trading');
   window.desktop.tradeDo('close');
+  idleTrade();
 }
+function idleTrade() {
+  document.querySelectorAll('#tradebar button:not([data-trade=close])').forEach((b) => (b.disabled = true));
+  $('#tradehost').textContent = 'No search yet';
+}
+$('[data-trade=view]').textContent = S.fullPage ? 'Results only' : 'Full page';
+idleTrade();
 window.desktop.onTradeState((s) => {
   $('#tradehost').textContent = s.loading ? `Loading ${s.host}` : s.host;
   $('#tradehost').title = s.title;

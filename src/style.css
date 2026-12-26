@@ -20,8 +20,8 @@ h2,h3{font-family:var(--caps);font-weight:400;color:var(--gold);line-height:1.25
 .dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
 .UNIQUE{color:var(--unique)}.RARE{color:var(--rare)}.MAGIC{color:var(--magic)}
 ::selection{background:#6b5427;color:#fff}
-::-webkit-scrollbar{width:12px;height:12px}::-webkit-scrollbar-track{background:var(--void)}
-::-webkit-scrollbar-thumb{background:linear-gradient(90deg,#453722,#6d5936,#453722);border:2px solid var(--void);border-radius:3px}::-webkit-scrollbar-corner{background:var(--void)}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:#0b0a09}
+::-webkit-scrollbar-thumb{background:#4a3d28;border-radius:4px}::-webkit-scrollbar-thumb:hover{background:#7a6540}::-webkit-scrollbar-corner{background:var(--void)}
 
 /* A carved frame: dark lip, bronze line, dark gap, faint inner line */
 .panel,.step,.sum>div,.empty{border:1px solid var(--bronze);background:var(--grain),linear-gradient(var(--stone-hi),var(--stone));box-shadow:0 0 0 2px var(--void),inset 0 0 0 3px var(--void),inset 0 0 0 4px var(--bronze-dim),0 6px 18px #0009}
@@ -55,11 +55,11 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:20px;b
 
 #body{flex:1;min-height:0;display:flex}
 main{flex:1;min-width:0;overflow:auto;container-type:inline-size}
-.trading main{flex:none;width:var(--split)}
+.trading main{flex:none;width:var(--split);min-width:420px}
 #split{flex:none;width:9px;cursor:col-resize;touch-action:none;border:solid var(--bronze);border-width:0 1px;background:linear-gradient(90deg,#0a0908,#4a3c26,#0a0908)}#split[hidden],#trade[hidden]{display:none}
-#trade{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--void)}#tradebox{flex:1;min-height:0}
-#tradebar{display:flex;gap:6px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--bronze);background:linear-gradient(var(--stone-hi),var(--stone))}
-#tradebar button{padding:3px 10px;font-size:15px}#tradehost{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;color:var(--dim);font-size:15px}
+#trade{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--void)}#tradebox{flex:1;min-height:0;display:grid;place-items:center;padding:24px;text-align:center}
+#tradebar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--bronze);background:linear-gradient(var(--stone-hi),var(--stone))}
+#tradebar button{padding:3px 10px;font-size:15px}#tradehost{flex:1;min-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;color:var(--dim);font-size:15px}
 .row{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}.row label{display:flex;gap:8px;align-items:center}
 
 .setup{max-width:1040px;margin:0 auto;padding:28px 24px 56px;display:grid;gap:22px}

@@ -11,7 +11,16 @@ const RESULTS_ONLY = `
 body:has(.results) ${only('.results')}, body:not(:has(.results)) ${only('.resultset')} { display: none !important }
 :has(.results, .resultset) { margin-top: 0 !important; padding-top: 0 !important; min-height: 0 !important }
 `;
+const SCROLLBARS = `
+* { scrollbar-width: auto !important; scrollbar-color: auto !important }
+::-webkit-scrollbar { width: 8px !important; height: 0 !important; background: #0b0a09 !important }
+::-webkit-scrollbar-thumb { background: #4a3d28 !important; border-radius: 4px !important }
+::-webkit-scrollbar-thumb:hover { background: #7a6540 !important }
+::-webkit-scrollbar-button { display: none !important }
+`;
+const FIT = 1100; // the narrowest page width at which two columns of results do not overlap
 const parse = (url) => { try { return new URL(url); } catch { return null; } };
+const isListings = (url) => isTrade(url) && parse(url).pathname.startsWith('/trade');
 const isTrade = (url) => { const u = parse(url); return u?.protocol === 'https:' && SITES.has(u.hostname); };
 
 /**
@@ -52,10 +61,15 @@ exports.attach = (win, openExternal) => {
   let search = '';
   let compact = true;
   let style = null;
+  let zoom = 1; // the player's own choice, on top of fitting the pane
+  const fit = () => {
+    const wc = view?.webContents;
+    if (wc) wc.setZoomFactor(Math.max(0.3, zoom * (isListings(wc.getURL()) ? Math.min(1, view.getBounds().width / FIT) : 1)));
+  };
   const restyle = async () => {
     const wc = view?.webContents;
     if (!wc) return;
-    const on = compact && isTrade(wc.getURL()) && parse(wc.getURL()).pathname.startsWith('/trade');
+    const on = compact && isListings(wc.getURL());
     const old = style; style = null;
     if (old) await old.then((key) => wc.removeInsertedCSS(key)).catch(() => {});
     if (on) style = wc.insertCSS(RESULTS_ONLY, { cssOrigin: 'user' });
@@ -78,7 +92,8 @@ exports.attach = (win, openExternal) => {
     view.setVisible(false); // until the app says where it goes
     const wc = view.webContents;
     for (const e of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated']) wc.on(e, send);
-    wc.on('dom-ready', () => { style = null; restyle(); });
+    wc.on('did-navigate', fit);
+    wc.on('dom-ready', () => { style = null; restyle(); fit(); if (isTrade(wc.getURL())) wc.insertCSS(SCROLLBARS, { cssOrigin: 'user' }); });
     // Sign-in providers live on other sites, so any https page may load here. The toolbar shows whose page it is.
     wc.on('will-navigate', (e) => { if (parse(e.url)?.protocol !== 'https:') e.preventDefault(); });
     wc.setWindowOpenHandler(({ url }) => { if (isTrade(url)) wc.loadURL(url).catch(() => {}); else openExternal(url); return { action: 'deny' }; });
@@ -95,7 +110,7 @@ exports.attach = (win, openExternal) => {
   ipcMain.on('trade-bounds', (_e, b) => {
     if (!view) return;
     const ok = b && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(b[k])) && b.width > 0 && b.height > 0;
-    if (ok) { const z = win.webContents.getZoomFactor(); view.setBounds({ x: Math.round(b.x * z), y: Math.round(b.y * z), width: Math.round(b.width * z), height: Math.round(b.height * z) }); }
+    if (ok) { const z = win.webContents.getZoomFactor(); view.setBounds({ x: Math.round(b.x * z), y: Math.round(b.y * z), width: Math.round(b.width * z), height: Math.round(b.height * z) }); fit(); }
     view.setVisible(!!ok);
   });
   ipcMain.on('trade-do', (_e, what) => {
@@ -106,9 +121,9 @@ exports.attach = (win, openExternal) => {
     if (what === 'back') wc.navigationHistory.goBack();
     else if (what === 'forward') wc.navigationHistory.goForward();
     else if (what === 'reload') wc.reload();
-    else if (what === 'smaller') wc.setZoomFactor(Math.max(0.5, wc.getZoomFactor() - 0.1));
-    else if (what === 'larger') wc.setZoomFactor(Math.min(1.5, wc.getZoomFactor() + 0.1));
-    else if (what === 'external') shell.openExternal(isTrade(wc.getURL()) && parse(wc.getURL()).pathname.startsWith('/trade') ? wc.getURL() : search);
+    else if (what === 'smaller') { zoom = Math.max(0.5, zoom - 0.1); fit(); }
+    else if (what === 'larger') { zoom = Math.min(2, zoom + 0.1); fit(); }
+    else if (what === 'external') shell.openExternal(isListings(wc.getURL()) ? wc.getURL() : search);
   });
   win.on('close', () => { ses.flushStorageData(); ses.cookies.flushStore().catch(() => {}); });
 };

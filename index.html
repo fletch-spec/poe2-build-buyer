@@ -7,7 +7,7 @@
 <title>Build Buyer</title>
 <link rel="stylesheet" href="src/style.css">
 </head>
-<body>
+<body class="trading">
 <header>
   <div id="who"></div>
   <nav id="tabs" role="tablist"></nav>
@@ -15,15 +15,15 @@
 </header>
 <div id="body">
 <main id="view"></main>
-<div id="split" role="separator" aria-orientation="vertical" aria-label="Resize the trade pane" tabindex="0" hidden></div>
-<section id="trade" aria-label="Trade site" hidden>
+<div id="split" role="separator" aria-orientation="vertical" aria-label="Resize the trade pane" tabindex="0"></div>
+<section id="trade" aria-label="Trade site">
   <div id="tradebar">
     <button data-trade="back" aria-label="Back" title="Back">&#8592;</button><button data-trade="forward" aria-label="Forward" title="Forward">&#8594;</button><button data-trade="reload" aria-label="Reload" title="Reload">&#8635;</button>
     <span id="tradehost"></span>
     <button data-trade="smaller" aria-label="Make the page smaller" title="Smaller">&#8722;</button><button data-trade="larger" aria-label="Make the page larger" title="Larger">+</button>
     <button data-trade="view"></button><button data-trade="external">Open in browser</button><button data-trade="close">Close</button>
   </div>
-  <div id="tradebox"></div>
+  <div id="tradebox"><p class="dim">Listings show here. Pick a slot, then press Search trade site.</p></div>
 </section>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
