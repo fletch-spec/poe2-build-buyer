@@ -114,3 +114,37 @@ test('rates come from the matching league only', () => {
   for (const l of ['Empty', 'Missing']) assert.equal(c.readRates(list, l), null);
   assert.equal(c.readRates(null, 'New'), null);
 });
+test('a build used as its own guide matches itself everywhere', async () => {
+  const g = c.guideFromPob(await c.decodePob(samplePob));
+  assert.deepEqual([g.name, g.stage, Object.keys(g.variants)], ['Master at Arms guide', 'Default', ['Default']]);
+  const rows = c.assign(build, c.targetsFrom(g.variants.Default));
+  assert.deepEqual(rows.filter((r) => r.score < 0.999).map((r) => `${r.slot} ${r.score}`), []);
+  assert.ok(rows.length >= 18 && !rows.some((r) => /extra/.test(r.slot)));
+  const boots = rows.find((r) => r.slot === 'Boots').target;
+  assert.equal(boots.query.filters.type_filters.filters.category.option, 'armour.boots');
+  assert.equal(boots.stats.find((s) => s.id.startsWith('pseudo')).min, 101); // three resistances as one total
+  assert.equal(boots.stats.find((s) => s.id.endsWith('2250533757')).min, 35); // rune speed not counted
+  assert.equal(rows.find((r) => r.slot === 'Weapon 1 Swap').target.query.filters.type_filters.filters.category.option, 'weapon.twomace');
+});
+test('stats the trade site lists twice are searched both ways', async () => {
+  const g = c.guideFromPob(await c.decodePob(samplePob));
+  const t = c.assign(build, c.targetsFrom(g.variants.Default)).find((r) => r.slot === 'Gloves').target;
+  const q = c.buildSearch(t, { need: 4 });
+  const ids = q.stats[0].filters.map((f) => f.id);
+  for (const id of ['1062208444', '2866361420', '3484657501', '809229260']) assert.ok(ids.includes(`explicit.stat_${id}`), id);
+  assert.deepEqual([q.stats[0].type, q.stats[0].value.min], ['count', 4]);
+  assert.equal(c.buildSearch(t).stats[0].value.min, t.stats.length); // all of them still means all of them
+  assert.ok(!JSON.stringify(q).includes('"alt"') && !('group' in q));
+});
+test('each gear set in a build becomes a guide stage', () => {
+  const item = (id, text) => `<Item id="${id}">\nRarity: RARE\n${text}\n</Item>`;
+  const xml = `<PathOfBuilding2><Build className="Monk" ascendClassName="None" level="70"/><Items activeItemSet="2">
+${item(1, 'A\nVeteran Sabatons\nImplicits: 0\n30% increased Movement Speed')}${item(2, 'B\nVeteran Sabatons\nImplicits: 0\n35% increased Movement Speed')}${item(3, 'J\nRuby\nImplicits: 0\n11% increased Melee Damage')}
+<ItemSet id="1" title="^7Early {1}"><Slot name="Boots" itemId="1"/></ItemSet><ItemSet id="2" title="Late {2}"><Slot name="Boots" itemId="2"/></ItemSet><ItemSet id="3" title="Empty"><Slot name="Boots" itemId="0"/></ItemSet></Items>
+<Tree activeSpec="2"><Spec title="x {1}"><Sockets><Socket nodeId="5" itemId="3"/></Sockets></Spec><Spec title="y {2}"><Sockets/></Spec></Tree></PathOfBuilding2>`;
+  const g = c.guideFromPob(xml);
+  assert.deepEqual([Object.keys(g.variants), g.stage, g.name], [['Early', 'Late'], 'Late', 'Monk guide']);
+  assert.deepEqual(g.variants.Early.map((e) => e.group), ['Boots', 'Jewel']);
+  assert.equal(g.variants.Late[0].query.stats[0].filters[0].value.min, 35);
+  assert.throws(() => c.guideFromPob('<PathOfBuilding2><Items><ItemSet id="1"/></Items></PathOfBuilding2>'), /no gear/);
+});

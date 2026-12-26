@@ -1,6 +1,7 @@
 // Pure logic: no DOM, no network. Tested in test/core.test.js
 import stat from './statdata.js';
 import { baseSlot, uniqueSlot } from './itemdata.js';
+import { handCategory } from './handdata.js';
 
 export const RES = ['Fire', 'Cold', 'Lightning', 'Chaos'];
 export const ATTR = ['Strength', 'Dexterity', 'Intelligence'];
@@ -182,15 +183,18 @@ export const splitListings = (t) => {
 const attrs = (s) => Object.fromEntries([...s.matchAll(/([\w]+)="([^"]*)"/g)].map((m) => [m[1], unesc(m[2])]));
 const unesc = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 
-export function parseBuild(xml) {
+const activeSet = (xml) => attrs(xml.match(/<Items ([^>]*)>/)?.[1] || '').activeItemSet || '1';
+const itemSets = (xml) => [...xml.matchAll(/<ItemSet ([^>]*)>([\s\S]*?)<\/ItemSet>/g)];
+
+export function parseBuild(xml, setId) {
   const b = attrs(xml.match(/<Build ([^>]*)>/)?.[1] || '');
   const stats = {};
   for (const m of xml.matchAll(/<PlayerStat ([^>]*)\/>/g)) { const a = attrs(m[1]); stats[a.stat] = +a.value; }
   const items = {};
   for (const m of xml.matchAll(/<Item ([^>]*)>([\s\S]*?)<\/Item>/g))
     items[attrs(m[1]).id] = parsePobItem(unesc(m[2].replace(/<ModRange[^>]*\/>/g, '')));
-  const active = attrs(xml.match(/<Items ([^>]*)>/)?.[1] || '').activeItemSet || '1';
-  const sets = [...xml.matchAll(/<ItemSet ([^>]*)>([\s\S]*?)<\/ItemSet>/g)];
+  const active = setId ?? activeSet(xml);
+  const sets = itemSets(xml);
   const set = sets.find((s) => attrs(s[1]).id === active) || sets[0];
   const slots = {};
   if (set) for (const m of set[2].matchAll(/<Slot ([^>]*)\/>/g)) {
@@ -198,7 +202,11 @@ export function parseBuild(xml) {
     if (items[a.itemId]) slots[a.name] = items[a.itemId];
   }
   const treeAt = +(attrs(xml.match(/<Tree ([^>]*)>/)?.[1] || '').activeSpec || 1) - 1;
-  const spec = [...xml.matchAll(/<Spec [\s\S]*?<\/Spec>/g)][treeAt]?.[0] || '';
+  const specs = [...xml.matchAll(/<Spec [\s\S]*?<\/Spec>/g)].map((m) => m[0]);
+  // Another gear set brings its own tree when the two share a title or a {1} style link.
+  const mark = (t = '') => t.match(/\{[^}]*\}/)?.[0] || t;
+  const own = setId && set ? mark(attrs(set[1]).title) : '';
+  const spec = (own && specs.find((s) => mark(attrs(s.slice(0, s.indexOf('>'))).title) === own)) || specs[treeAt] || '';
   let n = 0;
   for (const m of spec.matchAll(/<Socket ([^>]*)\/>/g)) {
     const it = items[attrs(m[1]).itemId];
@@ -219,15 +227,17 @@ export function parseBuild(xml) {
 
 /* ---------- guide targets ---------- */
 const CAT = { 'accessory.ring': 'Ring', 'accessory.amulet': 'Amulet', 'accessory.belt': 'Belt', 'armour.helmet': 'Helmet', 'armour.chest': 'Body Armour', 'armour.gloves': 'Gloves', 'armour.boots': 'Boots', 'flask.life': 'Life Flask', 'flask.mana': 'Mana Flask', jewel: 'Jewel' };
-export function targetFromQuery(query) {
+/** Takes a trade query, or a { group, query, alt } entry made by guideFromPob. */
+export function targetFromQuery(entry) {
+  const query = entry.query ?? entry;
   const cat = query.filters?.type_filters?.filters?.category?.option || '';
   const type = typeof query.type === 'string' ? query.type : query.type?.option;
   const name = typeof query.name === 'string' ? query.name : query.name?.option;
   const group = (name && uniqueSlot[name]) || (type && baseSlot[type]) || CAT[cat]
     || (/^weapon/.test(cat) ? 'Weapon 1' : /^armour/.test(cat) ? 'Weapon 2' : /^jewel/.test(cat) ? 'Jewel' : 'Other');
   const stats = (query.stats || []).filter((g) => g.type === 'and').flatMap((g) => g.filters || []).filter((f) => !f.disabled)
-    .map((f) => ({ id: f.id, label: label(f.id), min: f.value?.min ?? null }));
-  return { name: name || '', type: type || '', group, stats, query };
+    .map((f) => ({ id: f.id, label: label(f.id), min: f.value?.min ?? null, ...(entry.alt?.[f.id] ? { alt: entry.alt[f.id] } : {}) }));
+  return { name: name || '', type: type || '', group: entry.group || group, stats, query, ...(entry.query ? { copied: true } : {}) };
 }
 export const label = (id) =>
   id === P_ELE ? '#% total Elemental Resistance' : id === P_ALL ? '#% to all Elemental Resistances' : stat.lab[id.split('stat_')[1]] || id;
@@ -244,7 +254,7 @@ export function score(item, target) {
   if (!item) return 0;
   if (target.name) return item.name === target.name ? 1 : 0;
   if (target.group === 'Charm' && target.type && !isType(item, target)) return 0;
-  if (!target.stats.length) return 1;
+  if (!target.stats.length) return target.copied && target.type ? +isType(item, target) : 1;
   return target.stats.reduce((a, s) => a + statScore(item, s), 0) / target.stats.length;
 }
 
@@ -263,6 +273,57 @@ const FAMILY = { Ring: ['Ring 1', 'Ring 2'], Jewel: 'Jewel', Charm: 'Charm', 'Li
 const ORDER = ['Weapon 1', 'Ring', 'Helmet', 'Body Armour', 'Amulet', 'Ring', 'Weapon 2', 'Gloves', 'Belt', 'Boots'];
 export const targetsFrom = (queries) => queries.map(targetFromQuery)
   .map((t, i, all) => t.group === 'Other' && ORDER[i] && !all.some((x) => x.group === ORDER[i]) ? { ...t, group: ORDER[i], guessed: true } : t);
+
+const GEAR = /^(Weapon [12]( Swap| Set 3)?|Helmet|Body Armour|Gloves|Boots|Amulet|Ring \d|Belt|Charm \d|Flask \d|Jewel \d+)$/;
+const SLOT_GROUP = { 'Flask 1': 'Life Flask', 'Flask 2': 'Mana Flask' };
+const SLOT_CAT = Object.fromEntries(Object.entries(CAT).map(([cat, group]) => [group, cat]));
+const PURE_ELE = /to (?:all Elemental|(?:Fire|Cold|Lightning)(?: and (?:Fire|Cold|Lightning))?) Resistances?$/;
+const BASES = Object.keys(baseSlot).sort((a, b) => b.length - a.length);
+
+/** One worn item as something to look for: a unique by name, anything else by its type and rolls. */
+function entryFromItem(slot, item) {
+  const group = SLOT_GROUP[slot] || slot.replace(/^(Ring|Charm|Jewel) \d+$/, '$1').replace(/ (Swap|Set 3)$/, '');
+  const query = { status: { option: 'securable' }, stats: [{ type: 'and', filters: [] }] };
+  if (item.rarity === 'UNIQUE') return { group, query: { ...query, name: item.name, filters: { type_filters: { filters: { rarity: { option: 'unique' } } } } } };
+  const base = item.base || BASES.find((b) => item.name.includes(b)) || '';
+  const cat = SLOT_CAT[group] || handCategory[base];
+  if (cat) query.filters = { type_filters: { filters: { category: { option: cat } } } };
+  else if (base) query.type = base;
+  const mins = new Map(), alt = {};
+  for (const m of item.mods) {
+    // Runes and implicits are left out: the first are added after buying, the second come with the base.
+    if (m.kind !== 'explicit' || PURE_ELE.test(m.text) && !/maximum/i.test(m.text)) continue;
+    const hit = matchMod(m.text);
+    if (!hit) continue;
+    const onMap = (i) => /\b(Map|Area)\b/.test(stat.lab[i] || '');
+    const [id, ...rest] = [...hit.ids].sort((x, y) => onMap(x) - onMap(y)).map((i) => `explicit.stat_${i}`);
+    mins.set(id, (mins.get(id) || 0) + hit.value);
+    if (rest.length) alt[id] = rest;
+  }
+  if (item.stats[P_ELE] > 0 && !/^(Charm|Jewel|.*Flask)$/.test(group)) mins.set(P_ELE, item.stats[P_ELE]);
+  query.stats[0].filters = [...mins].map(([id, v]) => ({ id, value: v > 0 ? { min: Math.round(v * 10) / 10 } : {} }));
+  if (!mins.size && base) query.type = base; // nothing else to tell it apart by
+  return { group, query, ...(Object.keys(alt).length ? { alt } : {}) };
+}
+
+/** Read a Path of Building export as a guide. Each gear set in it becomes a stage. */
+export function guideFromPob(xml) {
+  const variants = {}, active = activeSet(xml);
+  let stage = '', build;
+  for (const s of itemSets(xml)) {
+    const a = attrs(s[1]);
+    build = parseBuild(xml, a.id);
+    const entries = Object.entries(build.slots).filter(([slot]) => GEAR.test(slot)).map(([slot, item]) => entryFromItem(slot, item));
+    if (!entries.length) continue;
+    const title = (a.title || '').replace(/\^(?:x[0-9a-f]{6}|\d)/gi, '').replace(/\{[^}]*\}/g, '').trim() || 'Default';
+    let name = title;
+    for (let n = 2; Object.hasOwn(variants, name); n++) name = `${title} ${n}`;
+    variants[name] = entries;
+    if (a.id === active || !stage) stage = name;
+  }
+  if (!stage) throw new Error('That build has no gear in it, so there is nothing to compare with.');
+  return { name: `${build.cls} guide`, variants, stage };
+}
 
 /** Pair every guide target with one slot. Exact uniques first, then best match. */
 export function assign(build, targets) {
@@ -295,7 +356,7 @@ export function assign(build, targets) {
     const slot = r.slot || `${r.t.group} (extra ${extra++})`;
     const item = build.slots[slot];
     const eff = effective(build.slots, slot);
-    return { slot, target: r.t, item, eff, score: score(eff, r.t), mirrored: isMirror(item) };
+    return { slot, target: r.t, item, eff, score: score(r.t.name && item?.name === r.t.name ? item : eff, r.t), mirrored: isMirror(item) };
   });
 }
 
@@ -303,9 +364,13 @@ export function assign(build, targets) {
 /** opts: { stats:[{id,min,on}], loosen:0.5..1, need:number|null, cap:number|null } */
 export function buildSearch(target, { stats = target.stats.map((s) => ({ ...s, on: true })), loosen = 1, need = null, cap = null } = {}) {
   const q = structuredClone(target.query);
-  const filters = stats.filter((s) => s.on).map((s) => ({
-    id: s.id, value: s.min == null ? {} : { min: s.min * loosen >= 10 ? Math.floor(s.min * loosen) : Math.round(s.min * loosen * 10) / 10 },
-  }));
+  const on = stats.filter((s) => s.on);
+  const filters = on.flatMap((s) => [s.id, ...(s.alt || [])].map((id) => ({
+    id, value: s.min == null ? {} : { min: s.min * loosen >= 10 ? Math.floor(s.min * loosen) : Math.round(s.min * loosen * 10) / 10 },
+  })));
+  // The site lists some stats twice, for the item itself and for the character. An item only ever has one of the two,
+  // so asking for both and counting matches finds either.
+  if (filters.length > on.length) need = Math.min(need || on.length, on.length);
   q.stats = need && need < filters.length ? [{ type: 'count', value: { min: need }, filters }] : [{ type: 'and', filters }];
   if (cap > 0) {
     q.filters ??= {};

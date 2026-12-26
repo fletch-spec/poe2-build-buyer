@@ -21,7 +21,7 @@ The installer is not signed, so Windows warns about an unknown publisher the fir
 
 ## Use
 
-1. **Top bar**: click the build, guide or budget to change it. Click the divine balance to type a new one.
+1. **Top bar**: click the build, guide or budget to change it. Click the divine balance to type a new one. Your build and the guide both load from a Path of Building code. Each gear set in a guide's code becomes a stage. A copied guide page with trade links works too.
 2. **Gear**: pick a slot, press **Search trade site**, then paste copied items under **Compare listings** with their prices.
 3. **Buy list**: shows the best set of listings within the budget.
 
@@ -49,5 +49,6 @@ The installed app checks this project's GitHub releases once each time it starts
 - `trade.cjs`: the trade pane. The sign-in is kept between runs, encrypted for your Windows account
 - `scripts/icons.mjs`: regenerates `src/icondata.js`, the list of picture addresses
 - `updater.cjs`: finds and installs new releases
+- `scripts/hands.mjs`: regenerates `src/handdata.js`, the trade category of each weapon and off-hand
 - `ocr.cjs`: reads numbers from screenshots
 - `npm test`: runs the core tests. `test/sample-build.js` holds a friend's build, shared with their permission. It never ships with the app

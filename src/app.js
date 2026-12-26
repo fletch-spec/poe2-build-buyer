@@ -38,7 +38,7 @@ const wallet = () => ['div', 'ex', 'chaos'].reduce((a, c) => a + (core.toDiv({ a
 const spend = () => Math.max(0, wallet() - (+S.reserve || 0));
 const capFor = (slot) => S.caps[slot] ?? Math.max(1, Math.round(spend() * (SHARE[slot] ?? 0.03)));
 /** Other tabs of the same guide that ask for the unique already worn. */
-const usedIn = (item) => item?.rarity === 'UNIQUE' ? Object.keys(S.variants).filter((v) => S.variants[v].some((q) => q.name === item.name)) : [];
+const usedIn = (item) => item?.rarity === 'UNIQUE' ? Object.keys(S.variants).filter((v) => S.variants[v].some((q) => (q.query ?? q).name === item.name)) : [];
 const kept = (r) => S.keep[r.slot] ?? (r.score >= 0.999 || core.isMirror(r.item) || (r.score < 1 && usedIn(r.item).length > 0));
 const live = () => rows.filter((r) => !kept(r));
 
@@ -54,7 +54,7 @@ const biggest = () => live().filter((r) => SHARE[r.slot]).sort((a, b) => (1 - b.
 /* ---------- frame ---------- */
 function render() {
   const chip = (name, title, sub) => `<button class="chip" data-pop="${name}" aria-haspopup="dialog" aria-expanded="${pop === name}"><b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
-  $('#who').innerHTML = chip('build', build ? `Level ${build.level} ${build.cls}` : 'No build loaded', build ? 'Change build' : 'Add one here') + chip('guide', S.guideName, S.variant);
+  $('#who').innerHTML = chip('build', build ? `Level ${build.level} ${build.cls}` : 'No build loaded', build ? 'Change build' : 'Add one here') + chip('guide', S.guideName, `Change guide, on ${S.variant}`);
   $('#tabs').innerHTML = [['gear', 'Gear'], ['plan', 'Buy list']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('');
   $('#purse').innerHTML = `<label title="Your divine orbs. Click to change."><input id="balance" type="number" min="0" step="any" data-money="div" value="${esc(S.money.div)}" aria-label="Divine balance"> div</label>${chip('budget', `${fmt(spend())} to spend`, `${fmt(+S.reserve || 0)} held back`)}`;
   const top = $('.slots')?.scrollTop || 0;
@@ -70,11 +70,12 @@ const POPS = {
 <textarea id="pob" aria-label="Path of Building code" placeholder="Paste the code here" spellcheck="false"></textarea>
 <div class="row"><button class="main" data-act="pob">Load build</button></div>`,
 
-  guide: () => `<h2>Guide</h2><div class="row"><label>Stage <select id="variant">${Object.keys(S.variants).map((v) => `<option ${v === S.variant ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-<span class="dim">${core.targetsFrom(S.variants[S.variant] || []).length} targets, ${esc(S.league)}</span></div>
-<p>To use another guide, open its page, select all, copy, then paste it here. Each paste reads the stage that was open.</p>
-<div id="guidebox" class="drop" tabindex="0" role="textbox" aria-label="Paste a guide page here">Paste a copied guide page or its trade links</div>
-<div class="row"><button data-act="preset">Go back to Ulf's guide</button></div>`,
+  guide: () => `<h2>Guide</h2><p>Paste the Path of Building code of the build you want to copy. A copied guide page with trade links works too.</p>
+<textarea id="guidecode" aria-label="Guide's Path of Building code" placeholder="Paste the code here" spellcheck="false"></textarea>
+<div class="row"><button class="main" data-act="guide">Load guide</button>${S.guideName === preset.name ? '' : '<button data-act="preset">Go back to Ulf\'s guide</button>'}</div>
+<h3>Now using ${esc(S.guideName)}</h3>
+<div class="row"><label>Stage <select id="variant">${Object.keys(S.variants).map((v) => `<option ${v === S.variant ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+<span class="dim">${core.targetsFrom(S.variants[S.variant] || []).length} targets, ${esc(S.league)}</span></div>`,
 
   budget: () => `<h2>Budget</h2><p>Rates change daily. Check them before a big purchase. Currency with no rate is not counted.</p>
 <div class="fields">${['ex', 'chaos'].map((c) => `<label>${CUR[c]} <input id="money-${c}" type="number" min="0" step="any" data-money="${c}" value="${esc(S.money[c])}"></label>
@@ -103,8 +104,9 @@ let pop = '';
 let popAt = null; // where a right-click opened it; otherwise it hangs from its button
 
 function renderPop() {
-  const box = $('#pop'), y = box.scrollTop;
+  const box = $('#pop'), y = box.scrollTop, typed = $('#pob, #guidecode', box), text = typed?.value;
   box.innerHTML = POPS[pop]();
+  if (text && $(`#${typed.id}`)) $(`#${typed.id}`).value = text;
   box.className = `${pop}${pop === 'budget' && shot ? ' wide' : ''}`;
   if (pop === 'budget' && shot) drawShot();
   const a = popAt || (() => { const r = $(`[data-pop=${pop}]`).getBoundingClientRect(); return { x: r.left, y: r.bottom + 6 }; })();
@@ -218,7 +220,9 @@ ${extra.length ? `<div class="more">${extra.map((x) => slotView(x.slot, x, x ===
 <p class="key"><span class="held"></span>Keep <span class="todo"></span>Upgrade <span class="listed">2</span>Listings added</p></div><div class="detail">${detailView(r)}</div></div>`;
 }
 const wants = (t) => t.name || t.type || `${/^(Gloves|Boots)$/.test(t.group) ? '' : 'a '}${/Flask/.test(t.group) ? 'magic' : 'rare'} ${/^Weapon/.test(t.group) ? (t.group === 'Weapon 1' ? 'weapon' : 'off-hand') : t.group.toLowerCase()}`;
-const searchOf = (r) => (search[r.slot] ??= { stats: r.target.stats.map((s) => ({ ...s, on: true })), loosen: 1, need: r.target.stats.length });
+const searchOf = (r) => (search[r.slot] ??= { stats: r.target.stats.map((s) => ({ ...s, on: true })), ...startAt(r.target) });
+/** A copied build asks for one exact item, so its searches start looser than a guide's own minimums. */
+const startAt = ({ copied, stats: { length: n } }) => (copied ? { loosen: 0.8, need: n > 4 ? n - 2 : n > 2 ? n - 1 : n } : { loosen: 1, need: n });
 
 function detailView(r) {
   const s = searchOf(r), on = s.stats.filter((x) => x.on).length, why = usedIn(r.item).filter((v) => v !== S.variant);
@@ -308,11 +312,35 @@ setSplit(S.split);
 
 /* ---------- actions ---------- */
 const row = () => rows.find((r) => r.slot === S.slot) || rows[0];
+async function setGuide(g) {
+  Object.assign(S, g, { cands: [], keep: {}, caps: {} });
+  if ($('#guidecode')) $('#guidecode').value = '';
+  await load(); render();
+}
+async function loadLinks(links) {
+  const mine = S.guideName === 'My guide' ? S.variants : {};
+  let i = 1; while (mine[`Stage ${i}`]) i++;
+  await setGuide({ variants: { ...mine, [`Stage ${i}`]: links.map((l) => l.query) }, guideName: 'My guide', league: links[0].league, variant: `Stage ${i}` });
+  toast(`${links.length} targets read from the guide`);
+}
+
 const acts = {
   async pob() {
     if (!$('#pob').value.trim()) return toast('Paste a Path of Building code first.');
     const old = S.pob; S.pob = $('#pob').value;
     try { await load(); S.cands = []; S.keep = {}; S.tab = 'gear'; closePop(); render(); toast('Build loaded'); } catch (e) { S.pob = old; await load(); toast(e.message); }
+  },
+  async guide() {
+    const text = $('#guidecode').value;
+    if (!text.trim()) return toast('Paste a Path of Building code first.');
+    const links = await core.decodeTradeLinks(text);
+    if (links.length) return loadLinks(links);
+    let g;
+    try { g = core.guideFromPob(await core.decodePob(text)); } catch (e) { return toast(e.message); }
+    await setGuide({ guideName: g.name, variants: g.variants, variant: g.stage });
+    const n = Object.keys(g.variants).length;
+    if (n === 1) closePop();
+    toast(n === 1 ? 'Guide loaded' : `Guide loaded with ${n} stages. Pick one from the list.`);
   },
   async preset() { Object.assign(S, { variants: preset.variants, guideName: preset.name, league: preset.league, variant: 'Oro Sacrifice Budget', cands: [], keep: {}, caps: {} }); await load(); render(); },
   async search() {
@@ -423,14 +451,18 @@ document.addEventListener('paste', async (e) => {
   const typing = /^(TEXTAREA|INPUT)$/.test(e.target.tagName);
   const html = e.clipboardData.getData('text/html') + '\n' + e.clipboardData.getData('text/plain');
   if (img && !/trade/.test(html)) { e.preventDefault(); shot = await createImageBitmap(img.getAsFile()); found = null; if (pop === 'budget') renderPop(); else openPop('budget'); return; }
-  if (typing || pop !== 'guide') return;
+  // A copied page keeps its links only in the rich text, which a text box would drop.
+  if (pop === 'guide' && (!typing || e.target.id === 'guidecode')) {
+    if (/\/trade2?\/search\/poe2\/[^/\s"'<>]+\/H4sI/.test(html)) {
+      e.preventDefault();
+      const links = await core.decodeTradeLinks(html);
+      return links.length ? loadLinks(links) : toast('Those trade links are damaged. Copy the guide page again.');
+    }
+  }
+  if (typing || (pop !== 'guide' && pop !== 'build')) return;
   e.preventDefault();
-  const links = await core.decodeTradeLinks(html);
-  if (!links.length) return toast('No trade links found in that. Select the whole guide page, copy it, and paste again.');
-  const mine = S.guideName === preset.name ? {} : S.variants;
-  let i = 1; while (mine[`Stage ${i}`]) i++;
-  Object.assign(S, { variants: { ...mine, [`Stage ${i}`]: links.map((l) => l.query) }, guideName: 'My guide', league: links[0].league, variant: `Stage ${i}`, cands: [], keep: {}, caps: {} });
-  await load(); render(); toast(`${links.length} targets read from the guide`);
+  const box = $(pop === 'guide' ? '#guidecode' : '#pob');
+  box.value = e.clipboardData.getData('text/plain'); box.focus();
 });
 let drag = null;
 const at = (e) => { const b = $('#shot').getBoundingClientRect(), f = (v) => Math.min(1, Math.max(0, v)); return { x: f((e.clientX - b.left) / b.width), y: f((e.clientY - b.top) / b.height) }; };
