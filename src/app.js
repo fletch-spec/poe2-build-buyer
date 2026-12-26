@@ -1,5 +1,4 @@
 import * as core from './core.js';
-import { guide as preset } from './guide.js';
 import { iconFor } from './icons.js';
 import { describe, refLabel, appendNotes } from './feedback.js';
 
@@ -12,7 +11,7 @@ const CUR = { div: 'Divine', ex: 'Exalted', chaos: 'Chaos' };
 const SHARE = { Amulet: 0.25, Gloves: 0.15, 'Ring 1': 0.15, 'Body Armour': 0.15, 'Ring 2': 0.1, Boots: 0.1, Helmet: 0.1, 'Weapon 1': 0.1, 'Weapon 2': 0.1, Belt: 0.05 };
 
 const S = {
-  pob: '', guideName: preset.name, variants: preset.variants, league: preset.league, variant: 'Oro Sacrifice Budget',
+  pob: '', guideName: '', variants: {}, league: 'Conquerors of Wraeclast', variant: '',
   money: { div: 100, ex: 0, chaos: 0 }, rates: { ex: 300, chaos: 0 }, reserve: 6,
   keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null,
 };
@@ -44,7 +43,7 @@ const live = () => rows.filter((r) => !kept(r));
 
 async function load() {
   build = S.pob ? core.parseBuild(await core.decodePob(S.pob)) : null;
-  if (!S.variants[S.variant]) S.variant = Object.keys(S.variants)[0];
+  if (!S.variants[S.variant]) S.variant = Object.keys(S.variants)[0] || '';
   rows = build ? core.assign(build, core.targetsFrom(S.variants[S.variant] || [])) : [];
   if (!rows.some((r) => r.slot === S.slot)) S.slot = biggest()?.slot || rows[0]?.slot || '';
   search = {};
@@ -54,7 +53,7 @@ const biggest = () => live().filter((r) => SHARE[r.slot]).sort((a, b) => (1 - b.
 /* ---------- frame ---------- */
 function render() {
   const chip = (name, title, sub) => `<button class="chip" data-pop="${name}" aria-haspopup="dialog" aria-expanded="${pop === name}"><b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
-  $('#who').innerHTML = chip('build', build ? `Level ${build.level} ${build.cls}` : 'No build loaded', build ? 'Change build' : 'Add one here') + chip('guide', S.guideName, `Change guide, on ${S.variant}`);
+  $('#who').innerHTML = chip('build', build ? `Level ${build.level} ${build.cls}` : 'No build loaded', build ? 'Change build' : 'Add one here') + (S.variant ? chip('guide', S.guideName, `Change guide, on ${S.variant}`) : chip('guide', 'No guide loaded', 'Add one here'));
   $('#tabs').innerHTML = [['gear', 'Gear'], ['plan', 'Buy list']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('');
   $('#purse').innerHTML = `<label title="Your divine orbs. Click to change."><input id="balance" type="number" min="0" step="any" data-money="div" value="${esc(S.money.div)}" aria-label="Divine balance"> div</label>${chip('budget', `${fmt(spend())} to spend`, `${fmt(+S.reserve || 0)} held back`)}`;
   const top = $('.slots')?.scrollTop || 0;
@@ -70,12 +69,13 @@ const POPS = {
 <textarea id="pob" aria-label="Path of Building code" placeholder="Paste the code here" spellcheck="false"></textarea>
 <div class="row"><button class="main" data-act="pob">Load build</button></div>`,
 
-  guide: () => `<h2>Guide</h2><p>Paste the Path of Building code of the build you want to copy. A copied guide page with trade links works too.</p>
-<textarea id="guidecode" aria-label="Guide's Path of Building code" placeholder="Paste the code here" spellcheck="false"></textarea>
-<div class="row"><button class="main" data-act="guide">Load guide</button>${S.guideName === preset.name ? '' : '<button data-act="preset">Go back to Ulf\'s guide</button>'}</div>
+  guide: () => `<h2>Guide</h2><p>Paste the Path of Building code of the build you want to copy.</p>
+<p>On Mobalytics that code holds only one stage. For the others, open a stage on the page, press Ctrl+A, Ctrl+C, then paste here. Repeat for each stage you want.</p>
+<textarea id="guidecode" aria-label="Guide's Path of Building code" placeholder="Paste the code or the copied page here" spellcheck="false"></textarea>
+<div class="row"><button class="main" data-act="guide">Load guide</button></div>${S.variant ? `
 <h3>Now using ${esc(S.guideName)}</h3>
 <div class="row"><label>Stage <select id="variant">${Object.keys(S.variants).map((v) => `<option ${v === S.variant ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-<span class="dim">${core.targetsFrom(S.variants[S.variant] || []).length} targets, ${esc(S.league)}</span></div>`,
+<span class="dim">${core.targetsFrom(S.variants[S.variant] || []).length} targets, ${esc(S.league)}</span></div>` : ''}`,
 
   budget: () => `<h2>Budget</h2><p>Rates change daily. Check them before a big purchase. Currency with no rate is not counted.</p>
 <div class="fields">${['ex', 'chaos'].map((c) => `<label>${CUR[c]} <input id="money-${c}" type="number" min="0" step="any" data-money="${c}" value="${esc(S.money[c])}"></label>
@@ -213,7 +213,7 @@ function slotView(slot, x, current) {
 <span class="match">${pct(x.score)}</span>${n ? `<span class="listed">${n}</span>` : ''}<span class="bar ${full ? 'full' : ''}"><i style="width:${pct(x.score)}"></i></span></button>`;
 }
 function gearView() {
-  if (!build || !rows.length) return '<div class="empty"><h2>Load your build to start</h2><p class="dim">You need its Path of Building code.</p><button class="main" data-pop="build">Load a build</button></div>';
+  if (!build || !rows.length) return startView();
   const r = rows.find((x) => x.slot === S.slot) || rows[0], extra = rows.filter((x) => !PLACE[x.slot]).sort((a, b) => a.slot.localeCompare(b.slot, 'en', { numeric: true }));
   return `<div class="gear"><div class="slots"><div class="board">${Object.keys(PLACE).map((slot) => slotView(slot, rows.find((y) => y.slot === slot), slot === r.slot)).join('')}</div>
 ${extra.length ? `<div class="more">${extra.map((x) => slotView(x.slot, x, x === r)).join('')}</div>` : ''}
@@ -258,9 +258,16 @@ const effect = (k) => {
   return `${k.breaks.length ? `<span class="bad">Breaks ${esc(k.breaks.join(', '))}</span><br>` : ''}${k.warns.length ? `<span class="warn">${esc(k.warns.join(', '))}</span><br>` : ''}<span class="dim">${esc(d || 'No change to resistances, attributes or life')}</span>`;
 };
 
+/** Shown until there is both a build and a guide to compare it with. */
+function startView() {
+  const step = (name, title, text, done) => `<li class="${done ? 'done' : ''}"><div><h3>${title}</h3><p class="dim">${esc(done || text)}</p></div><button class="${done ? '' : 'main'}" data-pop="${name}">${done ? 'Change' : 'Load'}</button></li>`;
+  return `<div class="empty"><h2>Load your build and a guide</h2><ol class="start">${step('build', 'Your build', 'What you wear now, from a Path of Building code.', build && `Level ${build.level} ${build.cls}`)}
+${step('guide', 'A guide', 'What you are working towards, from a Path of Building code or a copied guide page.', S.variant && S.guideName)}</ol></div>`;
+}
+
 /* ---------- plan ---------- */
 function planView() {
-  if (!build) return '<div class="empty"><h2>Load a build first</h2></div>';
+  if (!build || !rows.length) return startView();
   const p = core.plan(build, live(), S.cands, spend(), S.rates), todo = live().filter((r) => !S.cands.some((c) => c.slot === r.slot)).sort((a, b) => (SHARE[b.slot] || 0) * (1 - b.score) - (SHARE[a.slot] || 0) * (1 - a.score));
   return `<div class="plan">${p.picks.length ? `<div><h2>${p.picks.length === 1 ? 'Buy this item' : `Buy these ${p.picks.length} items`}</h2><p class="dim">The closest match to the guide from your listings, inside the budget, with resistances and attributes still met.</p></div>
 <div class="sum"><div><b class="num">${fmt(p.cost)} div</b><span>total cost</span></div><div><b class="num">${fmt(spend() - p.cost)} div</b><span>left to spend</span></div><div><b class="num">${p.check.delta.Life > 0 ? '+' : ''}${p.check.delta.Life}</b><span>flat life</span></div></div>
@@ -317,11 +324,19 @@ async function setGuide(g) {
   if ($('#guidecode')) $('#guidecode').value = '';
   await load(); render();
 }
-async function loadLinks(links) {
-  const mine = S.guideName === 'My guide' ? S.variants : {};
-  let i = 1; while (mine[`Stage ${i}`]) i++;
-  await setGuide({ variants: { ...mine, [`Stage ${i}`]: links.map((l) => l.query) }, guideName: 'My guide', league: links[0].league, variant: `Stage ${i}` });
-  toast(`${links.length} targets read from the guide`);
+/** What a copied guide page says about itself: its title, and the stage tab that was open. */
+function aboutPage(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html'), text = (q) => doc.querySelector(q)?.textContent.replace(/\s+/g, ' ').trim() || '';
+  return { name: core.guideTitle(text('h1')), stage: text('[role="tab"][aria-selected="true"]').slice(0, 60) };
+}
+/** Stages of the same guide collect together. Pasting one again replaces it. */
+async function loadLinks(links, { name = '', stage = '' } = {}) {
+  name ||= 'My guide';
+  const mine = S.guideName === name ? S.variants : {};
+  let i = 1; while (!stage && mine[`Stage ${i}`]) i++;
+  stage ||= `Stage ${i}`;
+  await setGuide({ variants: { ...mine, [stage]: links.map((l) => l.query) }, guideName: name, league: links[0].league, variant: stage });
+  toast(`${stage}: ${links.length} targets read from the guide`);
 }
 
 const acts = {
@@ -340,9 +355,8 @@ const acts = {
     await setGuide({ guideName: g.name, variants: g.variants, variant: g.stage });
     const n = Object.keys(g.variants).length;
     if (n === 1) closePop();
-    toast(n === 1 ? 'Guide loaded' : `Guide loaded with ${n} stages. Pick one from the list.`);
+    toast(n === 1 ? 'Guide loaded. That code holds one gear set, so there is one stage.' : `Guide loaded with ${n} stages. Pick one from the list.`);
   },
-  async preset() { Object.assign(S, { variants: preset.variants, guideName: preset.name, league: preset.league, variant: 'Oro Sacrifice Budget', cands: [], keep: {}, caps: {} }); await load(); render(); },
   async search() {
     const r = row(), s = searchOf(r);
     await openTrade(await core.tradeUrl(core.buildSearch(r.target, { stats: s.stats, loosen: s.loosen, need: s.need, cap: capFor(r.slot) }), S.league));
@@ -456,7 +470,7 @@ document.addEventListener('paste', async (e) => {
     if (/\/trade2?\/search\/poe2\/[^/\s"'<>]+\/H4sI/.test(html)) {
       e.preventDefault();
       const links = await core.decodeTradeLinks(html);
-      return links.length ? loadLinks(links) : toast('Those trade links are damaged. Copy the guide page again.');
+      return links.length ? loadLinks(links, aboutPage(html)) : toast('Those trade links are damaged. Copy the guide page again.');
     }
   }
   if (typing || (pop !== 'guide' && pop !== 'build')) return;

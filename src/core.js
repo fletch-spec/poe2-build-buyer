@@ -306,6 +306,9 @@ function entryFromItem(slot, item) {
   return { group, query, ...(Object.keys(alt).length ? { alt } : {}) };
 }
 
+/** A guide page's heading, without the game name, patch tags and tagline. */
+export const guideTitle = (h) => h.replace(/^\s*PoE ?2\b/i, '').replace(/\[[^\]]*\]/g, '').split(' - ')[0].replace(/\s+/g, ' ').trim().slice(0, 60);
+
 /** Read a Path of Building export as a guide. Each gear set in it becomes a stage. */
 export function guideFromPob(xml) {
   const variants = {}, active = activeSet(xml);

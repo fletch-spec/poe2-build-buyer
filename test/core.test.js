@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../src/core.js';
 import { samplePob } from './sample-build.js';
-import { guide } from '../src/guide.js';
+import { guide } from './sample-guide.js';
 import { readNumber, stop } from '../ocr.cjs';
 import { iconFor } from '../src/icons.js';
 import { appendNotes, refLabel } from '../src/feedback.js';
@@ -147,4 +147,8 @@ ${item(1, 'A\nVeteran Sabatons\nImplicits: 0\n30% increased Movement Speed')}${i
   assert.deepEqual(g.variants.Early.map((e) => e.group), ['Boots', 'Jewel']);
   assert.equal(g.variants.Late[0].query.stats[0].filters[0].value.min, 35);
   assert.throws(() => c.guideFromPob('<PathOfBuilding2><Items><ItemSet id="1"/></Items></PathOfBuilding2>'), /no gear/);
+});
+test('guide page headings become short names', () => {
+  assert.equal(c.guideTitle('PoE 2 [1.0] WHIRLING Trinity Martial Artist Monk Build - League Starter to Endgame'), 'WHIRLING Trinity Martial Artist Monk Build');
+  assert.equal(c.guideTitle(''), '');
 });
