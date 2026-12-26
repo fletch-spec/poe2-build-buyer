@@ -1,7 +1,7 @@
 import * as core from './core.js';
 import { samplePob, guide as preset } from './sample.js';
 import { iconFor } from './icons.js';
-import { describe, refLabel, feedbackFile, feedbackName } from './feedback.js';
+import { describe, refLabel, appendNotes } from './feedback.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -14,7 +14,7 @@ const SHARE = { Amulet: 0.25, Gloves: 0.15, 'Ring 1': 0.15, 'Body Armour': 0.15,
 const S = {
   pob: samplePob, guideName: preset.name, variants: preset.variants, league: preset.league, variant: 'Oro Sacrifice Budget',
   money: { div: 100, ex: 0, chaos: 0 }, rates: { ex: 300, chaos: 0 }, reserve: 6,
-  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], synced: null,
+  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null,
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
 if (S.tab === 'setup') S.tab = 'gear'; // setup was a tab once
@@ -89,7 +89,7 @@ ${fb.ref ? `<p class="about">About: <b>${esc(refLabel(fb.ref))}</b> <button clas
 <div class="row"><button data-act="note">Add note</button></div>
 ${S.notes.length ? `<div class="notes">${S.notes.map((n) => `<div><div><b>${esc(n.kind)}</b> ${esc(n.text)}${n.where ? `<small>${esc(refLabel(n.where))}</small>` : ''}</div><button class="link" data-note="${esc(n.id)}">Remove</button></div>`).join('')}</div>` : ''}
 <div class="row"><button class="main" data-act="export">Export</button></div>
-<p>Export saves the list as one file for you to send on. Nothing is sent for you. It holds your notes, what you pointed at, and which build and guide were open.</p>`,
+<p>Export adds new notes to build-buyer-feedback.json in Downloads, ready to send on. Nothing is sent for you. It holds your notes, what you pointed at, and which build and guide were open.</p>`,
 };
 const fb = { text: '', kind: 'Problem', ref: null };
 let syncing = false;
@@ -337,19 +337,20 @@ const acts = {
     toast(!all ? 'Could not reach poe2scout.com. Your rates are unchanged.' : !got ? `poe2scout.com has no rates for ${league}. Your rates are unchanged.` : got.chaos ? 'Rates updated' : 'Exalted rate updated. There is no chaos rate for this league yet.');
   },
   unref() { fb.ref = null; document.querySelector('.marked')?.classList.remove('marked'); renderPop(); },
-  note() {
+  async note() {
+    const version = await window.desktop.version(); // before the check, so a double press cannot add a blank note
     if (!fb.text.trim()) return toast('Write a note first.');
-    S.notes.push({ id: crypto.randomUUID().slice(0, 8), at: new Date().toISOString(), kind: fb.kind, text: fb.text.trim(), ...(fb.ref ? { where: fb.ref } : {}), using: { build: build ? `Level ${build.level} ${build.cls}` : '', guide: S.guideName, stage: S.variant, league: S.league } });
+    S.notes.push({ id: crypto.randomUUID().slice(0, 8), version, at: new Date().toISOString(), kind: fb.kind, text: fb.text.trim(), ...(fb.ref ? { where: fb.ref } : {}), using: { build: build ? `Level ${build.level} ${build.cls}` : '', guide: S.guideName, stage: S.variant, league: S.league } });
     fb.text = ''; fb.ref = null;
     save(); renderPop(); $('#fbtext').focus();
   },
   async export() {
-    if (fb.text.trim()) acts.note();
-    if (!S.notes.length) return toast('Write a note first.');
-    const name = await window.desktop.saveFeedback(feedbackName(), JSON.stringify(feedbackFile({ version: await window.desktop.version(), notes: S.notes }), null, 2)).catch(() => null);
-    if (name === null) return toast('That file could not be saved. Try another folder.');
-    if (!name) return;
-    save(); toast(`Saved ${name}. Send that file on.`);
+    if (fb.text.trim()) await acts.note();
+    if (!S.notes.length && !S.removed.length) return toast('Write a note first.');
+    let text;
+    try { text = appendNotes(await window.desktop.feedbackRead(), S.notes, S.removed); } catch { return toast('build-buyer-feedback.json in Downloads could not be read. Move or rename it, then export again.'); }
+    try { await window.desktop.feedbackWrite(text); } catch { return toast('The file could not be saved. Close it if it is open, then export again.'); }
+    toast('Saved to build-buyer-feedback.json in Downloads');
   },
   noshot() { shot = null; found = null; render(); },
   async read() {
@@ -364,7 +365,7 @@ document.addEventListener('click', async (e) => {
   const d = b.dataset;
   if (d.trade) { if (d.trade === 'view') { S.fullPage = !S.fullPage; tradeView(); save(); } else window.desktop.tradeDo(d.trade); return; }
   if (d.pop) { if (pop === d.pop) closePop(); else openPop(d.pop); return; }
-  if (d.note) { S.notes = S.notes.filter((n) => n.id !== d.note); save(); renderPop(); return; }
+  if (d.note) { S.notes = S.notes.filter((n) => n.id !== d.note); S.removed.push(d.note); save(); renderPop(); return; }
   if (d.tab) { S.tab = d.tab; render(); $('main').scrollTop = 0; }
   else if (d.slot) { S.slot = d.slot; S.tab = 'gear'; render(); $('.detail').scrollTop = 0; }
   else if (d.del) { S.cands = S.cands.filter((c) => c.id !== +d.del); render(); }

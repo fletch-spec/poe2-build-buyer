@@ -22,9 +22,11 @@ export function describe(el, { screen, slot }) {
 }
 export const refLabel = (r) => [...new Set([r.screen, r.slot, r.area, r.text].filter(Boolean))].join(' › ');
 
-export const feedbackFile = ({ version, notes, now = new Date() }) => ({ app: 'Build Buyer', format: 1, version, savedAt: now.toISOString(), notes });
-/** Local date and time, so files from several people rarely share a name. */
-export const feedbackName = (now = new Date()) => {
-  const two = (n) => String(n).padStart(2, '0');
-  return `build-buyer-feedback-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.json`;
-};
+/** Add notes to the text of the feedback file. Notes already in it stay once, and removed ones go. Throws if the file is not ours. */
+export function appendNotes(text, notes, removed = [], now = new Date()) {
+  const old = text.trim() ? JSON.parse(text) : { notes: [] };
+  if (!Array.isArray(old?.notes)) throw new Error('Not a feedback file');
+  const have = new Set(old.notes.map((n) => n.id));
+  const all = [...old.notes.filter((n) => !removed.includes(n.id)), ...notes.filter((n) => !have.has(n.id))];
+  return JSON.stringify({ app: 'Build Buyer', format: 1, savedAt: now.toISOString(), notes: all }, null, 2);
+}

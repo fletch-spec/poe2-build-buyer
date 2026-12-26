@@ -17,7 +17,7 @@ The first run downloads Electron.
 2. **Gear**: pick a slot, press **Search trade site**, then paste copied items under **Compare listings** with their prices.
 3. **Buy list**: shows the best set of listings within the budget.
 
-**Give feedback** in the title bar opens a note form. Hold Ctrl and right-click anything to attach it to the note. Notes collect in a list, and **Export** saves them as one JSON file to pass on. Nothing is sent for you.
+**Give feedback** in the title bar opens a note form. Hold Ctrl and right-click anything to attach it to the note. Notes collect in a list, and **Export** adds the new ones to `build-buyer-feedback.json` in Downloads, one file to pass on. Nothing is sent for you.
 
 ## Limits
 

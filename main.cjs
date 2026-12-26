@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, shell, ipcMain, Menu, screen } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, Menu, screen } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { readNumber } = require('./ocr.cjs');
@@ -29,14 +29,14 @@ ipcMain.handle('rates', async () => {
 });
 
 ipcMain.handle('version', () => app.getVersion());
-ipcMain.handle('save-feedback', async (e, name, text) => {
-  const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
-    title: 'Save feedback', defaultPath: path.join(app.getPath('downloads'), path.basename(String(name))), filters: [{ name: 'Feedback', extensions: ['json'] }],
-  });
-  if (canceled || !filePath) return '';
-  await fs.writeFile(filePath, String(text));
-  shell.showItemInFolder(filePath);
-  return path.basename(filePath);
+// Feedback always goes to this one file, so each export adds to the last.
+const feedbackPath = () => path.join(app.getPath('downloads'), 'build-buyer-feedback.json');
+ipcMain.handle('feedback-read', () => fs.readFile(feedbackPath(), 'utf8').catch((e) => { if (e.code === 'ENOENT') return ''; throw e; }));
+ipcMain.handle('feedback-write', async (_e, text) => {
+  const file = feedbackPath();
+  await fs.writeFile(`${file}.part`, String(text)); // swapped in whole, so a crash cannot cut the file short
+  await fs.rename(`${file}.part`, file);
+  shell.showItemInFolder(file);
 });
 
 app.whenReady().then(() => {

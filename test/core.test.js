@@ -4,7 +4,7 @@ import * as c from '../src/core.js';
 import { samplePob, guide } from '../src/sample.js';
 import { readNumber, stop } from '../ocr.cjs';
 import { iconFor } from '../src/icons.js';
-import { feedbackFile, feedbackName, refLabel } from '../src/feedback.js';
+import { appendNotes, refLabel } from '../src/feedback.js';
 import { readFileSync } from 'node:fs';
 
 const build = c.parseBuild(await c.decodePob(samplePob));
@@ -96,12 +96,15 @@ test('finds item pictures by name, base, or the base inside a magic name', () =>
   assert.equal(iconFor({ rarity: 'UNIQUE', name: 'Not A Real Item', base: 'Solar Amulet' }), ''); // never show the wrong item
   assert.equal(iconFor(undefined), '');
 });
-test('feedback files carry the notes and a dated name', () => {
-  const now = new Date(2026, 11, 26, 9, 5);
-  assert.equal(feedbackName(now), 'build-buyer-feedback-2026-12-26-0905.json');
+test('feedback appends to one file', () => {
   assert.equal(refLabel({ screen: 'Gear', slot: 'Boots', area: undefined, text: 'Boots' }), 'Gear › Boots');
-  const f = feedbackFile({ version: '0.1.0', notes: [{ id: 'a', text: 'hi' }], now });
-  assert.deepEqual(Object.keys(f), ['app', 'format', 'version', 'savedAt', 'notes']);
+  const ids = (t) => JSON.parse(t).notes.map((n) => n.id).join('');
+  const one = appendNotes('', [{ id: 'a' }, { id: 'b' }]);
+  assert.equal(ids(one), 'ab');
+  assert.equal(ids(appendNotes(one, [{ id: 'a' }, { id: 'b' }, { id: 'c' }])), 'abc'); // no repeats
+  assert.equal(ids(appendNotes(one, [{ id: 'c' }])), 'abc'); // older notes stay
+  assert.equal(ids(appendNotes(one, [{ id: 'b' }], ['a'])), 'b'); // removed ones go
+  for (const bad of ['{"notes":', '[]', 'null']) assert.throws(() => appendNotes(bad, []));
 });
 test('rates come from the matching league only', () => {
   const list = [{ Value: 'Standard', DivinePrice: 100, ChaosDivinePrice: 9 }, { Value: 'New', DivinePrice: 352.69, ChaosDivinePrice: 2.5744 }, { Value: 'NoChaos', DivinePrice: 80.04, ChaosDivinePrice: 50 }, { Value: 'Empty', DivinePrice: 0, ChaosDivinePrice: 0 }];
