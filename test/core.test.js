@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../src/core.js';
-import { samplePob, guide } from '../src/sample.js';
+import { samplePob } from './sample-build.js';
+import { guide } from '../src/guide.js';
 import { readNumber, stop } from '../ocr.cjs';
 import { iconFor } from '../src/icons.js';
 import { appendNotes, refLabel } from '../src/feedback.js';

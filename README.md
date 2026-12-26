@@ -11,6 +11,12 @@ Needs Node.js 22 or newer. On Windows, double-click `start.bat`. Anywhere else:
 
 The first run downloads Electron.
 
+## Make the installer
+
+    npm run dist
+
+This writes `dist/Build-Buyer-Setup-<version>.exe`. Raise `version` in `package.json` first, so feedback notes say which release they came from. The installer is not signed, so Windows warns about an unknown publisher.
+
 ## Use
 
 1. **Top bar**: click the build, guide or budget to change it. Click the divine balance to type a new one.
@@ -31,9 +37,10 @@ The first run downloads Electron.
 
 - `src/core.js`: decoding, scoring and planning, with no interface code
 - `src/app.js`: the interface
+- `src/guide.js`: the guide the app starts with
 - `src/feedback.js`: what a feedback note and file contain
 - `main.cjs`: the window and allowed links
 - `trade.cjs`: the trade pane. The sign-in is kept between runs, encrypted for your Windows account
 - `scripts/icons.mjs`: regenerates `src/icondata.js`, the list of picture addresses
 - `ocr.cjs`: reads numbers from screenshots
-- `npm test`: runs the core tests
+- `npm test`: runs the core tests. `test/sample-build.js` holds a friend's build and never ships with the app. Remove it from the files and the git history before this repository goes public

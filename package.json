@@ -5,16 +5,45 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test"
+    "test": "node --test test/core.test.js",
+    "dist": "electron-builder --win nsis --x64"
   },
   "license": "UNLICENSED",
   "devDependencies": {
-    "electron": "^45.8.2"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
     "tesseract.js": "^7.0.0"
   },
   "type": "module",
-  "private": true
+  "private": true,
+  "build": {
+    "appId": "app.buildbuyer.desktop",
+    "productName": "Build Buyer",
+    "copyright": "Not affiliated with or endorsed by Grinding Gear Games",
+    "files": [
+      "*.cjs",
+      "index.html",
+      "src/**",
+      "LICENSE-exiled-exchange-2.txt",
+      "THIRD_PARTY.md",
+      "!node_modules/@tesseract.js-data/eng/4.0.0/**",
+      "!node_modules/tesseract.js-core/*.wasm.js",
+      "!node_modules/tesseract.js/dist/**"
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Build-Buyer-Setup-${version}.${ext}"
+    },
+    "publish": null
+  }
 }

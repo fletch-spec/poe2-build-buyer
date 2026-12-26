@@ -1,5 +1,5 @@
 import * as core from './core.js';
-import { samplePob, guide as preset } from './sample.js';
+import { guide as preset } from './guide.js';
 import { iconFor } from './icons.js';
 import { describe, refLabel, appendNotes } from './feedback.js';
 
@@ -12,7 +12,7 @@ const CUR = { div: 'Divine', ex: 'Exalted', chaos: 'Chaos' };
 const SHARE = { Amulet: 0.25, Gloves: 0.15, 'Ring 1': 0.15, 'Body Armour': 0.15, 'Ring 2': 0.1, Boots: 0.1, Helmet: 0.1, 'Weapon 1': 0.1, 'Weapon 2': 0.1, Belt: 0.05 };
 
 const S = {
-  pob: samplePob, guideName: preset.name, variants: preset.variants, league: preset.league, variant: 'Oro Sacrifice Budget',
+  pob: '', guideName: preset.name, variants: preset.variants, league: preset.league, variant: 'Oro Sacrifice Budget',
   money: { div: 100, ex: 0, chaos: 0 }, rates: { ex: 300, chaos: 0 }, reserve: 6,
   keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null,
 };
@@ -37,9 +37,9 @@ const kept = (r) => S.keep[r.slot] ?? (r.score >= 0.999 || core.isMirror(r.item)
 const live = () => rows.filter((r) => !kept(r));
 
 async function load() {
-  build = core.parseBuild(await core.decodePob(S.pob));
+  build = S.pob ? core.parseBuild(await core.decodePob(S.pob)) : null;
   if (!S.variants[S.variant]) S.variant = Object.keys(S.variants)[0];
-  rows = core.assign(build, core.targetsFrom(S.variants[S.variant] || []));
+  rows = build ? core.assign(build, core.targetsFrom(S.variants[S.variant] || [])) : [];
   if (!rows.some((r) => r.slot === S.slot)) S.slot = biggest()?.slot || rows[0]?.slot || '';
   search = {};
 }
@@ -48,7 +48,7 @@ const biggest = () => live().filter((r) => SHARE[r.slot]).sort((a, b) => (1 - b.
 /* ---------- frame ---------- */
 function render() {
   const chip = (name, title, sub) => `<button class="chip" data-pop="${name}" aria-haspopup="dialog" aria-expanded="${pop === name}"><b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
-  $('#who').innerHTML = chip('build', build ? `Level ${build.level} ${build.cls}` : 'No build loaded', 'Change build') + chip('guide', S.guideName, S.variant);
+  $('#who').innerHTML = chip('build', build ? `Level ${build.level} ${build.cls}` : 'No build loaded', build ? 'Change build' : 'Add one here') + chip('guide', S.guideName, S.variant);
   $('#tabs').innerHTML = [['gear', 'Gear'], ['plan', 'Buy list']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('');
   $('#purse').innerHTML = `<label title="Your divine orbs. Click to change."><input id="balance" type="number" min="0" step="any" data-money="div" value="${esc(S.money.div)}" aria-label="Divine balance"> div</label>${chip('budget', `${fmt(spend())} to spend`, `${fmt(+S.reserve || 0)} held back`)}`;
   const top = $('.slots')?.scrollTop || 0;
@@ -62,10 +62,10 @@ function render() {
 const POPS = {
   build: () => `<h2>Build</h2><p>Paste a Path of Building code. On poe.ninja, open the character and use its Path of Building export.</p>
 <textarea id="pob" aria-label="Path of Building code" placeholder="Paste the code here" spellcheck="false"></textarea>
-<div class="row"><button class="main" data-act="pob">Load build</button><button data-act="sample">Use the sample build</button></div>`,
+<div class="row"><button class="main" data-act="pob">Load build</button></div>`,
 
   guide: () => `<h2>Guide</h2><div class="row"><label>Stage <select id="variant">${Object.keys(S.variants).map((v) => `<option ${v === S.variant ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-<span class="dim">${rows.length} targets, ${esc(S.league)}</span></div>
+<span class="dim">${core.targetsFrom(S.variants[S.variant] || []).length} targets, ${esc(S.league)}</span></div>
 <p>To use another guide, open its page, select all, copy, then paste it here. Each paste reads the stage that was open.</p>
 <div id="guidebox" class="drop" tabindex="0" role="textbox" aria-label="Paste a guide page here">Paste a copied guide page or its trade links</div>
 <div class="row"><button data-act="preset">Go back to Ulf's guide</button></div>`,
@@ -205,7 +205,7 @@ function slotView(slot, x, current) {
 <span class="match">${pct(x.score)}</span>${n ? `<span class="listed">${n}</span>` : ''}<span class="bar ${full ? 'full' : ''}"><i style="width:${pct(x.score)}"></i></span></button>`;
 }
 function gearView() {
-  if (!build || !rows.length) return '<div class="empty"><h2>Load a build and a guide first</h2><button class="main" data-pop="build">Load a build</button></div>';
+  if (!build || !rows.length) return '<div class="empty"><h2>Load your build to start</h2><p class="dim">You need its Path of Building code.</p><button class="main" data-pop="build">Load a build</button></div>';
   const r = rows.find((x) => x.slot === S.slot) || rows[0], extra = rows.filter((x) => !PLACE[x.slot]).sort((a, b) => a.slot.localeCompare(b.slot, 'en', { numeric: true }));
   return `<div class="gear"><div class="slots"><div class="board">${Object.keys(PLACE).map((slot) => slotView(slot, rows.find((y) => y.slot === slot), slot === r.slot)).join('')}</div>
 ${extra.length ? `<div class="more">${extra.map((x) => slotView(x.slot, x, x === r)).join('')}</div>` : ''}
@@ -304,10 +304,10 @@ setSplit(S.split);
 const row = () => rows.find((r) => r.slot === S.slot) || rows[0];
 const acts = {
   async pob() {
+    if (!$('#pob').value.trim()) return toast('Paste a Path of Building code first.');
     const old = S.pob; S.pob = $('#pob').value;
     try { await load(); S.cands = []; S.keep = {}; S.tab = 'gear'; closePop(); render(); toast('Build loaded'); } catch (e) { S.pob = old; await load(); toast(e.message); }
   },
-  async sample() { S.pob = samplePob; S.cands = []; S.keep = {}; await load(); closePop(); render(); toast('Sample build loaded'); },
   async preset() { Object.assign(S, { variants: preset.variants, guideName: preset.name, league: preset.league, variant: 'Oro Sacrifice Budget', cands: [], keep: {}, caps: {} }); await load(); render(); },
   async search() {
     const r = row(), s = searchOf(r);
@@ -439,5 +439,5 @@ document.addEventListener('pointerup', (e) => {
   save(); renderPop();
 });
 
-try { await load(); } catch (e) { S.pob = samplePob; await load(); toast(e.message); }
+try { await load(); } catch (e) { S.pob = ''; await load(); toast(e.message); }
 render();
