@@ -122,3 +122,4 @@ a{color:var(--gold);text-underline-offset:3px}a:hover{color:#f3d68b}.links .link
 #limit{padding:7px 12px;color:var(--warn);border-bottom:1px solid var(--bronze);background:var(--stone);text-align:center}
 td select{padding-top:4px;padding-bottom:4px}td select.even:not(:hover,:focus){color:var(--dim)}
 @media (max-width:1350px){.detail th,.detail td{padding-left:6px;padding-right:6px}.detail td input[type=number]{width:72px;padding:6px 8px}.detail td select{padding-left:8px}}
+.between{justify-content:space-between}.between h3{margin:0}

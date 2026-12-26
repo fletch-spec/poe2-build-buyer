@@ -20,7 +20,7 @@ const character = (c = {}) => ({
 
 /** The saved state, with shortcuts to whatever is open now. The shortcuts are not enumerable, so they are never saved. */
 export function openStore(text, oldText) {
-  const S = { chars: [], char: '', guides: [], rates: { ex: 300, chaos: 0 }, boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null };
+  const S = { chars: [], char: '', guides: [], rates: { ex: 300, chaos: 0 }, boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null, engine: true, goal: 'guide' };
   const saved = read(text), old = saved ? null : read(oldText);
   for (const from of [saved, old]) for (const k in S) if (from?.[k] != null && Array.isArray(from[k]) === Array.isArray(S[k])) S[k] = from[k];
   if (old) {
@@ -35,6 +35,8 @@ export function openStore(text, oldText) {
   S.chars = S.chars.filter(isObj).map(character);
   if (!S.chars.length) S.chars = [character()];
   if (!['gear', 'plan'].includes(S.tab)) S.tab = 'gear';
+  if (!['guide', 'dps', 'ehp'].includes(S.goal)) S.goal = 'guide';
+  S.engine = S.engine !== false;
 
   const on = (name, get, set) => Object.defineProperty(S, name, { get, set });
   on('me', () => S.chars.find((c) => c.id === S.char) || S.chars[0]);

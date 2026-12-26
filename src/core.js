@@ -208,10 +208,11 @@ export function parseBuild(xml, setId) {
   const mark = (t = '') => t.match(/\{[^}]*\}/)?.[0] || t;
   const own = setId && set ? mark(attrs(set[1]).title) : '';
   const spec = (own && specs.find((s) => mark(attrs(s.slice(0, s.indexOf('>'))).title) === own)) || specs[treeAt] || '';
+  const sockets = {}; // where each jewel sits on the tree
   let n = 0;
   for (const m of spec.matchAll(/<Socket ([^>]*)\/>/g)) {
-    const it = items[attrs(m[1]).itemId];
-    if (it) slots[`Jewel ${++n}`] = it;
+    const a = attrs(m[1]), it = items[a.itemId];
+    if (it) { slots[`Jewel ${++n}`] = it; sockets[`Jewel ${n}`] = a.nodeId; }
   }
   const gems = [...xml.matchAll(/<Skill ([^>]*)>([\s\S]*?)<\/Skill>/g)]
     .filter((m) => attrs(m[1]).enabled !== 'false')
@@ -223,7 +224,7 @@ export function parseBuild(xml, setId) {
     if (!stats[r + 'ResistOverCap'] && !stats['Missing' + r + 'Resist'] && shown < 75) res[r].cap = 75;
   }
   const attr = { Strength: [stats.Str, stats.ReqStr], Dexterity: [stats.Dex, stats.ReqDex], Intelligence: [stats.Int, stats.ReqInt] };
-  return { cls: b.ascendClassName && b.ascendClassName !== 'None' ? b.ascendClassName : b.className, level: +b.level, stats, slots, gems, res, attr };
+  return { cls: b.ascendClassName && b.ascendClassName !== 'None' ? b.ascendClassName : b.className, level: +b.level, stats, slots, sockets, gems, res, attr };
 }
 
 /* ---------- guide targets ---------- */
@@ -464,39 +465,47 @@ export function check(build, swaps) {
   return { delta, breaks, warns };
 }
 
+/** A planned set with what it changes when worn. */
+export const checked = (build, set) => ({ ...set, check: check(build, Object.fromEntries(set.picks.map((p) => [p.slot, p.c.item]))) });
+
 // A full flask, charm or jewel match is worth a quarter of a main gear slot.
 export const weight = (slot) => (/^(Flask|Charm|Jewel)/.test(slot) ? 0.25 : 1);
 
-/** Best set of candidates within budget that keeps resistances and attributes legal. */
-export function plan(build, rows, candidates, budget, rates, maxNodes = 400000) {
+/**
+ * Best set of candidates within budget that keeps resistances and attributes legal. `sets` holds the best few, best first.
+ * gainOf(candidate, row) says what one item is worth. Without it, that is how much closer to the guide it is.
+ */
+export function plan(build, rows, candidates, budget, rates, { maxNodes = 400000, few = 1, gainOf = (c, row) => (score(c.item, row.target) - row.score) * weight(row.slot) } = {}) {
   const groups = rows.map((row) => ({
     row,
-    opts: candidates.filter((c) => c.slot === row.slot).map((c) => ({ c, div: toDiv(c.price, rates), gain: (score(c.item, row.target) - row.score) * weight(row.slot) }))
+    opts: candidates.filter((c) => c.slot === row.slot).map((c) => ({ c, div: toDiv(c.price, rates), gain: gainOf(c, row) }))
       .filter((o) => o.div >= 0 && o.div <= budget && o.gain > 0.0001),
   })).filter((g) => g.opts.length).sort((a, b) => best(b) - best(a));
   function best(g) { return Math.max(...g.opts.map((o) => o.gain)); }
   const rest = groups.map((_, i) => groups.slice(i).reduce((a, g) => a + best(g), 0)).concat(0);
-  let top = { gain: 0, cost: 0, picks: [] };
+  const sets = [{ gain: 0, cost: 0, picks: [] }];
+  const better = (gain, cost, t) => !t || gain > t.gain + 1e-9 || (Math.abs(gain - t.gain) < 1e-9 && cost < t.cost);
   let nodes = 0;
   const swaps = {};
   const picks = [];
-  (function go(i, gain, cost) {
+  (function go(i, gain, cost, added) {
     if (++nodes > maxNodes) return;
-    if (gain > top.gain + 1e-9 || (Math.abs(gain - top.gain) < 1e-9 && cost < top.cost)) {
-      if (!check(build, swaps).breaks.length) top = { gain, cost, picks: [...picks] };
+    if (added && better(gain, cost, sets[few - 1]) && !check(build, swaps).breaks.length) {
+      const at = sets.findIndex((t) => better(gain, cost, t));
+      sets.splice(at < 0 ? sets.length : at, 0, { gain, cost, picks: [...picks] });
+      sets.length = Math.min(sets.length, few);
     }
-    if (i >= groups.length || gain + rest[i] < top.gain - 1e-9) return;
+    if (i >= groups.length || (sets[few - 1] && gain + rest[i] < sets[few - 1].gain - 1e-9)) return;
     const g = groups[i];
     for (const o of [...g.opts].sort((a, b) => b.gain - a.gain)) {
       if (cost + o.div > budget + 1e-9) continue;
       swaps[g.row.slot] = o.c.item; picks.push({ ...o, slot: g.row.slot });
-      go(i + 1, gain + o.gain, cost + o.div);
+      go(i + 1, gain + o.gain, cost + o.div, true);
       delete swaps[g.row.slot]; picks.pop();
     }
-    go(i + 1, gain, cost);
-  })(0, 0, 0);
-  const final = Object.fromEntries(top.picks.map((p) => [p.slot, p.c.item]));
-  return { ...top, complete: nodes <= maxNodes, check: check(build, final) };
+    go(i + 1, gain, cost, false);
+  })(0, 0, 0, false);
+  return { ...checked(build, sets[0]), complete: nodes <= maxNodes, sets };
 }
 
 /* ---------- screenshot numbers ---------- */

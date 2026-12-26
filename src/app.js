@@ -2,6 +2,7 @@ import * as core from './core.js';
 import * as store from './store.js';
 import { unzip } from './zip.js';
 import { iconFor } from './icons.js';
+import { realNumbers, rawOf, engineSlot, change } from './real.js';
 import { describe, refLabel, appendNotes } from './feedback.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -36,14 +37,45 @@ const usedIn = (item) => item?.rarity === 'UNIQUE' ? Object.keys(S.variants).fil
 const kept = (r) => S.keep[r.slot] ?? (r.score >= 0.999 || core.isMirror(r.item) || (r.score < 1 && usedIn(r.item).length > 0));
 const live = () => rows.filter((r) => !kept(r));
 
+/* ---------- real numbers ---------- */
+let buildXml = '';
+const real = realNumbers((q) => window.desktop.engine(q), showReal);
+const realOn = () => S.engine && !real.failed;
+const realOf = (c) => real.item(engineSlot(build, c.slot), rawOf(c));
+/** Fill in what the engine has worked out. Only that part is redrawn, so nothing being typed is lost. */
+function showReal() {
+  if (!build || !S.engine) return;
+  if (S.tab === 'plan') { const at = keyOf(document.activeElement); $('#view').innerHTML = planView(); if (at) $(at)?.focus({ preventScroll: true }); return; }
+  document.querySelectorAll('[data-real]').forEach((e) => { const c = S.cands.find((x) => x.id === +e.dataset.real); if (c) e.innerHTML = realView(c); });
+  if ($('#realnote')) $('#realnote').innerHTML = realNote();
+}
+const signed = (n, unit = '') => `${n > 0 ? '+' : ''}${n}${unit}`;
+/** The changes worth reading, as text: shares to a tenth of a percent, plain numbers whole. */
+function changeView(r) {
+  const d = change(real.base, r), one = (v, name) => (Math.abs(v) >= 0.0005 ? [`<span class="${v > 0 ? 'ok' : 'bad'}">${signed(+(v * 100).toFixed(1), '%')} ${name}</span>`] : []);
+  const plain = (v, name) => (v ? [`${signed(v)} ${name}`] : []);
+  return [...one(d.dps, 'DPS'), ...one(d.ehp, 'effective health'), ...one(d.move, 'movement'), ...plain(d.life, 'life'), ...plain(d.es, 'energy shield'), ...plain(d.mana, 'mana')].join(', ') || 'No change to damage or defences';
+}
+function realView(c) {
+  if (!realOn()) return '';
+  const r = realOf(c);
+  if (!r) return '<span class="dim">Calculating</span>';
+  if (r.error) return '<span class="dim">DPS and defences could not be calculated</span>';
+  return changeView(r) + (r.unread.length ? `<br><span class="warn">Not counted: ${esc(r.unread.join(', '))}</span>` : '');
+}
+const realNote = () => (!S.engine ? '' : real.failed ? '<span class="warn">Real numbers are not available for this build, so only guide match is shown.</span> <button class="link" data-act="retry">Try again</button>'
+  : real.base ? `${real.skill ? `DPS is for ${esc(real.skill)}, the main skill in your build code. ` : ''}Your runes and anoint are moved to listings that have none.` : '');
+const realSwitch = () => `<label class="row" title="Uses Path of Building's own calculations, on this PC"><input type="checkbox" id="engine" ${S.engine ? 'checked' : ''}> Real DPS and defences</label>`;
+
 const labelOf = (b) => `Level ${b.level} ${b.cls}`;
 let loads = 0;
 async function load() {
   const turn = ++loads;
-  let b = null, bad = '';
-  try { b = S.pob ? core.parseBuild(await core.decodePob(S.pob)) : null; } catch (e) { bad = e.message; }
+  let b = null, xml = '', bad = '';
+  try { xml = S.pob ? await core.decodePob(S.pob) : ''; b = xml ? core.parseBuild(xml) : null; } catch (e) { bad = e.message; }
   if (turn !== loads) return; // a newer choice was made meanwhile
   build = b;
+  if (xml !== buildXml) { buildXml = xml; real.open(xml); }
   if (b) S.me.is = labelOf(b);
   if (bad) toast(bad);
   rows = build ? core.weigh(core.assign(build, core.targetsFrom(S.variants[S.variant] || [])), S.weights) : [];
@@ -274,9 +306,9 @@ ${r.target.stats.length ? `<div class="scroll"><table><thead><tr><th>Search</th>
 ${r.target.stats.length > 1 ? `<label>Match <select id="need">${Array.from({ length: on }, (_, i) => on - i).map((n) => `<option value="${n}" ${n === Math.min(s.need, on) ? 'selected' : ''}>${n === on ? `all ${on}` : `any ${n} of ${on}`}</option>`).join('')}</select></label>
 <label>Minimums at <input type="range" id="loosen" min="0.5" max="1" step="0.05" value="${s.loosen}"><output class="num">${pct(s.loosen)}</output></label>` : ''}</div>
 <div class="row"><button class="main" data-act="search" ${held() ? 'disabled' : ''}>${searchLabel()}</button><span class="dim">Too few results? Match fewer stats or lower the minimums.</span></div></div>
-<div class="panel"><div><h3>Compare listings</h3><p class="dim">Copy items from the trade site and paste them here with their prices. The Buy list then picks the best set for your budget.</p></div><textarea id="listing" aria-label="Copied item text" placeholder="Paste copied item text here. You can paste several items at once." spellcheck="false"></textarea>
+<div class="panel"><div><div class="row between"><h3>Compare listings</h3>${realSwitch()}</div><p class="dim">Copy items from the trade site and paste them here with their prices. The Buy list then picks the best set for your budget.</p></div><textarea id="listing" aria-label="Copied item text" placeholder="Paste copied item text here. You can paste several items at once." spellcheck="false"></textarea>
 <div class="row"><label>Price <input type="number" min="0" step="any" id="price"></label><select id="cur" aria-label="Currency">${Object.keys(CUR).map((c) => `<option value="${c}">${CUR[c]}</option>`).join('')}</select><button data-act="add">Add to ${esc(r.slot)}</button></div></div>
-${cands.length ? candTable(cands, r) : ''}`;
+${cands.length ? `${candTable(cands, r)}<p class="dim" id="realnote">${realNote()}</p>` : ''}`;
 }
 function candTable(cands, r) {
   const list = cands.map((c) => {
@@ -285,11 +317,12 @@ function candTable(cands, r) {
   }).sort((a, b) => (b.k.breaks.length === 0) - (a.k.breaks.length === 0) || b.gain - a.gain);
   return `<div class="scroll"><table><thead><tr><th>Listing</th><th class="r">Price</th><th class="r">Guide match</th><th class="r">Gain per div</th><th>Effect if worn alone</th><th></th></tr></thead><tbody>${list.map(({ c, div, sc, gain, per, k }) => `<tr><td class="${esc(c.item.rarity)}">${esc(c.item.name)}</td>
 <td class="r"><input type="number" min="0" step="any" data-price="${c.id}" value="${esc(c.price.amount)}" aria-label="Price"> ${esc(c.price.currency)}${Number.isFinite(div) ? '' : '<br><span class="bad">set its rate</span>'}</td>
-<td class="r ${gain > 0 ? 'ok' : 'bad'}">${pct(sc)}</td><td class="r">${fmt(per * 100)}</td><td>${effect(k)}</td><td><button class="link" data-del="${c.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>`;
+<td class="r ${gain > 0 ? 'ok' : 'bad'}">${pct(sc)}</td><td class="r">${fmt(per * 100)}</td><td>${realOn() ? `<div data-real="${c.id}">${realView(c)}</div>` : ''}${effect(k, realOn())}</td><td><button class="link" data-del="${c.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>`;
 }
-const effect = (k) => {
-  const d = Object.entries(k.delta).filter(([, v]) => v).map(([n, v]) => `${v > 0 ? '+' : ''}${v} ${core.RES.includes(n) ? n.toLowerCase() + ' res' : n}`).join(', ');
-  return `${k.breaks.length ? `<span class="bad">Breaks ${esc(k.breaks.join(', '))}</span><br>` : ''}${k.warns.length ? `<span class="warn">${esc(k.warns.join(', '))}</span><br>` : ''}<span class="dim">${esc(d || 'No change to resistances, attributes or life')}</span>`;
+/** Without `life`, which the engine's own line already has. */
+const effect = (k, noLife = false) => {
+  const d = Object.entries(k.delta).filter(([n, v]) => v && !(noLife && n === 'Life')).map(([n, v]) => `${v > 0 ? '+' : ''}${v} ${core.RES.includes(n) ? n.toLowerCase() + ' res' : n}`).join(', ');
+  return `${k.breaks.length ? `<span class="bad">Breaks ${esc(k.breaks.join(', '))}</span><br>` : ''}${k.warns.length ? `<span class="warn">${esc(k.warns.join(', '))}</span><br>` : ''}<span class="dim">${esc(d || (noLife ? '' : 'No change to resistances, attributes or life'))}</span>`;
 };
 
 /** Shown until there is both a build and a guide to compare it with. */
@@ -300,16 +333,37 @@ ${step('guide', 'A guide', S.guide ? `${S.guideName} has no stages yet.` : 'What
 }
 
 /* ---------- plan ---------- */
+const GOALS = { guide: 'Guide match', dps: 'DPS', ehp: 'Effective health' };
+/** The set to buy. With a real goal, single listings give the best few sets, and the engine then compares those worn together. */
+function choose() {
+  const goal = realOn() ? S.goal : 'guide', rows = live(), budget = spend();
+  const ask = (set) => (realOn() && set.picks.length ? real.set(set.picks.map((x) => ({ slot: engineSlot(build, x.slot), raw: rawOf(x.c) }))) : null);
+  const value = (r) => (r && !r.error && real.base ? change(real.base, r)[goal] : 0);
+  if (goal === 'guide') { const p = core.plan(build, rows, S.cands, budget, S.rates); return { p, goal, r: ask(p) }; }
+  const open = new Set(rows.map((r) => r.slot)), waiting = S.cands.filter((c) => open.has(c.slot)).filter((c) => !realOf(c)).length; // asks for all of them at once
+  const p = core.plan(build, rows, S.cands, budget, S.rates, { few: 6, gainOf: (c) => Math.log1p(Math.max(0, value(realOf(c)))) });
+  if (waiting) return { p: { ...p, ...core.checked(build, { gain: 0, cost: 0, picks: [] }) }, goal, busy: true };
+  const tried = p.sets.filter((x) => x.picks.length).map((set) => ({ set, r: ask(set) }));
+  const best = tried.filter((t) => t.r && !t.r.error).sort((x, y) => value(y.r) - value(x.r) || x.set.cost - y.set.cost)[0];
+  const busy = tried.some((t) => !t.r), use = best && value(best.r) > 0 ? best : busy ? tried[0] : null;
+  return { p: { ...p, ...core.checked(build, use ? use.set : { gain: 0, cost: 0, picks: [] }) }, goal, r: use?.r, busy };
+}
 function planView() {
   if (!build || !rows.length) return startView();
-  const p = core.plan(build, live(), S.cands, spend(), S.rates), todo = live().filter((r) => !S.cands.some((c) => c.slot === r.slot)).sort((a, b) => (SHARE[b.slot] || 0) * (1 - b.score) - (SHARE[a.slot] || 0) * (1 - a.score));
-  return `<div class="plan">${p.picks.length ? `<div><h2>${p.picks.length === 1 ? 'Buy this item' : `Buy these ${p.picks.length} items`}</h2><p class="dim">The closest match to the guide from your listings, inside the budget, with resistances and attributes still met.</p></div>
-<div class="sum"><div><b class="num">${fmt(p.cost)} div</b><span>total cost</span></div><div><b class="num">${fmt(spend() - p.cost)} div</b><span>left to spend</span></div><div><b class="num">${p.check.delta.Life > 0 ? '+' : ''}${p.check.delta.Life}</b><span>flat life</span></div></div>
-<div class="scroll"><table><thead><tr><th>Slot</th><th>Buy</th><th class="r">Cost</th><th class="r">Guide match</th></tr></thead><tbody>${p.picks.sort((a, b) => b.gain - a.gain).map((x) => `<tr><td><button class="link" data-slot="${esc(x.slot)}">${esc(x.slot)}</button></td><td class="${esc(x.c.item.rarity)}">${esc(x.c.item.name)}</td><td class="r">${fmt(x.div)} div</td><td class="r">${pct(rows.find((r) => r.slot === x.slot).score)} to <b class="ok">${pct(core.score(x.c.item, rows.find((r) => r.slot === x.slot).target))}</b></td></tr>`).join('')}</tbody></table></div>
-<p>${effect(p.check)}</p>${p.complete ? '' : '<p class="warn">There were too many combinations to try them all, so a better set may exist. Remove weak listings.</p>'}`
-    : `<div class="empty"><h2>${S.cands.length ? 'No listing fits yet' : 'No listings yet'}</h2><p>${S.cands.length ? 'Each one is over budget, no better than what is worn, or breaks a resistance or attribute.' : 'Search a slot, then paste a few listings back in.'}</p></div>`}
-${todo.length ? `<div><h2>Slots with no listings</h2><div class="scroll"><table><thead><tr><th>Slot</th><th>Guide wants</th><th class="r">Match now</th><th class="r">Most to pay</th></tr></thead><tbody>${todo.map((r) => `<tr><td><button class="link" data-slot="${esc(r.slot)}">${esc(r.slot)}</button></td><td>${esc(wants(r.target))}</td><td class="r">${pct(r.score)}</td><td class="r">${capFor(r.slot)} div</td></tr>`).join('')}</tbody></table></div></div>` : ''}
-<p class="dim">Match counts how many guide stats an item meets, by the importance you set. It does not calculate damage. Percentage bonuses, runes you would add and set effects are not simulated. Not affiliated with or endorsed by Grinding Gear Games.</p></div>`;
+  const { p, goal, r, busy } = choose(), todo = live().filter((x) => !S.cands.some((c) => c.slot === x.slot)).sort((a, b) => (SHARE[b.slot] || 0) * (1 - b.score) - (SHARE[a.slot] || 0) * (1 - a.score));
+  const d = r && !r.error && real.base ? change(real.base, r) : null, box = (text, name, v = 0) => `<div><b class="num ${v > 0 ? 'ok' : v < 0 ? 'bad' : ''}">${text}</b><span>${name}</span></div>`;
+  const share = (v) => signed(+(v * 100).toFixed(1), '%'), picks = [...p.picks].sort((a, b) => b.gain - a.gain), rowOf = (slot) => rows.find((x) => x.slot === slot);
+  const why = goal === 'guide' ? 'The closest match to the guide from your listings' : `The most ${goal === 'dps' ? 'DPS' : 'effective health'} from your listings`;
+  return `<div class="plan"><div class="row between">${realSwitch()}${realOn() ? `<label>Choose by <select id="goal">${Object.entries(GOALS).map(([k, t]) => `<option value="${k}" ${k === S.goal ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}</div>
+${picks.length ? `<div><h2>${picks.length === 1 ? 'Buy this item' : `Buy these ${picks.length} items`}</h2><p class="dim">${why}, inside the budget, with resistances and attributes still met.${busy ? ' Still comparing the best sets.' : ''}</p></div>
+<div class="sum">${box(`${fmt(p.cost)} div`, 'total cost')}${box(`${fmt(spend() - p.cost)} div`, 'left to spend')}${d ? box(share(d.dps), 'DPS', d.dps) + box(share(d.ehp), 'effective health', d.ehp) + box(signed(d.life), 'life') : box(signed(p.check.delta.Life), 'flat life')}</div>
+<div class="scroll"><table><thead><tr><th>Slot</th><th>Buy</th><th class="r">Cost</th><th class="r">Guide match</th></tr></thead><tbody>${picks.map((x) => `<tr><td><button class="link" data-slot="${esc(x.slot)}">${esc(x.slot)}</button></td><td class="${esc(x.c.item.rarity)}">${esc(x.c.item.name)}</td><td class="r">${fmt(x.div)} div</td><td class="r">${pct(rowOf(x.slot).score)} to <b>${pct(core.score(x.c.item, rowOf(x.slot).target))}</b></td></tr>`).join('')}</tbody></table></div>
+<p>${effect(p.check, !!d)}</p>${p.complete ? '' : '<p class="warn">There were too many combinations to try them all, so a better set may exist. Remove weak listings.</p>'}`
+    : busy ? '<div class="empty"><h2>Calculating</h2><p>Working out what each listing changes.</p></div>'
+    : `<div class="empty"><h2>${S.cands.length ? 'No listing fits yet' : 'No listings yet'}</h2><p>${S.cands.length ? `Each one is over budget, ${goal === 'guide' ? 'no better than what is worn' : `gives no more ${goal === 'dps' ? 'DPS' : 'effective health'}`}, or breaks a resistance or attribute.` : 'Search a slot, then paste a few listings back in.'}</p></div>`}
+${S.cands.length && realNote() ? `<p class="dim">${realNote()}</p>` : ''}
+${todo.length ? `<div><h2>Slots with no listings</h2><div class="scroll"><table><thead><tr><th>Slot</th><th>Guide wants</th><th class="r">Match now</th><th class="r">Most to pay</th></tr></thead><tbody>${todo.map((x) => `<tr><td><button class="link" data-slot="${esc(x.slot)}">${esc(x.slot)}</button></td><td>${esc(wants(x.target))}</td><td class="r">${pct(x.score)}</td><td class="r">${capFor(x.slot)} div</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+<p class="dim">Match counts how many guide stats an item meets, by the importance you set. ${realOn() ? 'DPS and defences are worked out by Path of Building\'s engine, with the skill and settings saved in your build code.' : 'It does not calculate damage. Percentage bonuses, runes you would add and set effects are not simulated.'} Not affiliated with or endorsed by Grinding Gear Games.</p></div>`;
 }
 
 /* ---------- trade pane ---------- */
@@ -468,11 +522,11 @@ const acts = {
   },
   add() {
     const text = $('#listing').value, price = $('#price').value, r = row();
-    const items = core.splitListings(text).map(core.parseCopiedItem).filter((i) => i.mods.length || i.rarity === 'UNIQUE');
+    const items = core.splitListings(text).map((raw) => ({ ...core.parseCopiedItem(raw), raw })).filter((i) => i.mods.length || i.rarity === 'UNIQUE');
     if (!items.length) return toast('No item found. Paste the full copied item text, starting with Item Class or Rarity.');
     if (price === '' && items.some((i) => !i.price)) return toast('Enter a price first.');
     let id = Math.max(0, ...S.cands.map((c) => c.id));
-    for (const item of items) S.cands.push({ id: ++id, slot: r.slot, item, price: item.price || { amount: +price, currency: $('#cur').value } });
+    for (const { raw, ...item } of items) S.cands.push({ id: ++id, slot: r.slot, item, raw, price: item.price || { amount: +price, currency: $('#cur').value } });
     render(); toast(`${items.length} added to ${r.slot}`);
   },
   async rates() {
@@ -505,6 +559,7 @@ const acts = {
     try { await window.desktop.feedbackWrite(text); } catch { return toast('The file could not be saved. Close it if it is open, then export again.'); }
     toast('Saved to build-buyer-feedback.json in Downloads');
   },
+  retry() { real.open(buildXml); render(); },
   evenly() { const ids = Object.keys(S.weights); S.weights = {}; reweigh(ids); render(); toast('Every stat counts the same again'); },
   noshot() { shot = null; found = null; render(); },
   async read() {
@@ -539,6 +594,8 @@ document.addEventListener('change', async (e) => {
   else if (d.money) S.money[d.money] = n;
   else if (d.rate) { S.rates[d.rate] = n; S.synced = null; }
   else if (t.id === 'reserve') S.reserve = n;
+  else if (t.id === 'engine') { S.engine = t.checked; if (!S.engine) window.desktop.engineStop(); real.open(buildXml); }
+  else if (t.id === 'goal') S.goal = t.value;
   else if (t.id === 'keep') S.keep[row().slot] = t.checked;
   else if (t.id === 'cap') S.caps[row().slot] = n;
   else if (d.price) S.cands.find((c) => c.id === +d.price).price.amount = n;

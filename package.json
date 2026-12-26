@@ -5,8 +5,10 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/core.test.js test/store.test.js test/files.test.js test/limits.test.js test/data.test.js",
+    "test": "node --test test/core.test.js test/store.test.js test/files.test.js test/limits.test.js test/data.test.js test/real.test.js test/engine.test.js",
     "data": "node scripts/data.mjs && node scripts/hands.mjs && node scripts/icons.mjs",
+    "engine": "node scripts/engine.mjs",
+    "predist": "node -e \"require('node:fs').accessSync('engine/version.json')\"",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },
   "license": "UNLICENSED",
@@ -17,6 +19,7 @@
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
     "electron-updater": "^6.8.11",
+    "koffi": "3.5.1",
     "tesseract.js": "^7.0.0"
   },
   "type": "module",
@@ -27,13 +30,21 @@
     "copyright": "Not affiliated with or endorsed by Grinding Gear Games",
     "files": [
       "*.cjs",
+      "engine-bridge.lua",
       "index.html",
       "src/**",
       "LICENSE-exiled-exchange-2.txt",
       "THIRD_PARTY.md",
       "!node_modules/@tesseract.js-data/eng/4.0.0/**",
       "!node_modules/tesseract.js-core/*.wasm.js",
-      "!node_modules/tesseract.js/dist/**"
+      "!node_modules/tesseract.js/dist/**",
+      "!node_modules/koffi/{doc,lib,src,vendor}/**"
+    ],
+    "extraResources": [
+      {
+        "from": "engine",
+        "to": "engine"
+      }
     ],
     "electronLanguages": [
       "en-US"

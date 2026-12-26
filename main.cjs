@@ -5,6 +5,7 @@ const { readNumber } = require('./ocr.cjs');
 const trade = require('./trade.cjs');
 const downloads = require('./downloads.cjs');
 const updater = require('./updater.cjs');
+require('./engine.cjs');
 const { readCopied } = require('./copied.cjs');
 
 // Links that may open in the normal browser.

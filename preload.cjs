@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('desktop', {
   rates: () => ipcRenderer.invoke('rates'),
   onUpdate: (fn) => ipcRenderer.on('update-ready', (_e, version) => fn(version)),
   updateNow: () => ipcRenderer.send('update-now'),
+  engine: (request) => ipcRenderer.invoke('engine', request),
+  engineStop: () => ipcRenderer.send('engine-stop'),
   version: () => ipcRenderer.invoke('version'),
   onTradeLimit: (fn) => ipcRenderer.on('trade-limit', (_e, l) => fn(l)),
   onTradeState: (fn) => ipcRenderer.on('trade-state', (_e, s) => fn(s)),
