@@ -3,7 +3,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { readNumber } = require('./ocr.cjs');
 const trade = require('./trade.cjs');
+const downloads = require('./downloads.cjs');
 const updater = require('./updater.cjs');
+const { readCopied } = require('./copied.cjs');
 
 // Links that may open in the normal browser.
 const ALLOWED = new Set(['pathofexile2.com', 'www.pathofexile2.com', 'www.pathofexile.com', 'pathofexile.com', 'mobalytics.gg', 'poe.ninja']);
@@ -29,6 +31,7 @@ ipcMain.handle('rates', async () => {
   return rates.leagues;
 });
 
+ipcMain.handle('copied', readCopied);
 ipcMain.handle('version', () => app.getVersion());
 // Feedback always goes to this one file, so each export adds to the last.
 const feedbackPath = () => path.join(app.getPath('downloads'), 'build-buyer-feedback.json');
@@ -54,6 +57,7 @@ app.whenReady().then(() => {
   win.webContents.setWindowOpenHandler(({ url }) => { open(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   trade.attach(win, open);
+  downloads.attach(win);
   updater.attach(win);
   win.loadFile(path.join(__dirname, 'index.html'));
 });

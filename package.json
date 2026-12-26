@@ -1,11 +1,11 @@
 {
   "name": "poe2-build-buyer",
-  "version": "0.2.0",
+  "version": "0.3.0-beta.5",
   "description": "Compare a PoE2 build with a guide and plan purchases within a budget",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/core.test.js",
+    "test": "node --test test/core.test.js test/store.test.js test/files.test.js test/limits.test.js",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },
   "license": "UNLICENSED",

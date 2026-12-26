@@ -8,9 +8,13 @@ contextBridge.exposeInMainWorld('desktop', {
   onTradeFeedback: (fn) => ipcRenderer.on('trade-feedback', (_e, r) => fn(r)),
   feedbackRead: () => ipcRenderer.invoke('feedback-read'),
   feedbackWrite: (text) => ipcRenderer.invoke('feedback-write', text),
+  awaitBuild: () => ipcRenderer.send('await-build'),
+  onBuildFile: (fn) => ipcRenderer.on('build-file', (_e, f) => fn(f)),
+  copied: () => ipcRenderer.invoke('copied'),
   rates: () => ipcRenderer.invoke('rates'),
   onUpdate: (fn) => ipcRenderer.on('update-ready', (_e, version) => fn(version)),
   updateNow: () => ipcRenderer.send('update-now'),
   version: () => ipcRenderer.invoke('version'),
+  onTradeLimit: (fn) => ipcRenderer.on('trade-limit', (_e, l) => fn(l)),
   onTradeState: (fn) => ipcRenderer.on('trade-state', (_e, s) => fn(s)),
 });
