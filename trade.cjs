@@ -1,7 +1,9 @@
 // The trade pane: one browser view beside the app. It is a plain page for the player to use, and the app never reads it.
+// It only notes whether the site accepted a search, and how close its search limit is.
 const { app, WebContentsView, ipcMain, safeStorage, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { waitFor } = require('./limits.cjs');
 
 const SITES = new Set(['pathofexile2.com', 'www.pathofexile2.com', 'pathofexile.com', 'www.pathofexile.com']);
 // Hides everything on a trade page except the results. If the page is ever rebuilt, nothing matches and it shows in full.
@@ -56,9 +58,17 @@ exports.attach = (win, openExternal) => {
   ses.setPermissionRequestHandler((_wc, permission, done, d) => done(allow(permission, d.requestingUrl)));
   ses.setPermissionCheckHandler((_wc, permission, origin) => allow(permission, origin));
 
+  ses.webRequest.onCompleted({ urls: ['https://*.pathofexile2.com/*', 'https://*.pathofexile.com/*'] }, (d) => {
+    if (win.isDestroyed()) return;
+    const at = parse(d.url)?.pathname || '', { wait, refused } = waitFor(d.statusCode, d.responseHeaders);
+    if (refused || (wait && /\/search\b/.test(at))) win.webContents.send('trade-limit', { wait, refused });
+    else if (d.statusCode >= 400 && d.resourceType === 'xhr' && /trade/.test(at)) win.webContents.send('trade-limit', { wait: 0, status: d.statusCode });
+  });
+
   const ready = keepSignIn(ses);
   let view = null;
   let search = '';
+  let last = '';
   let compact = true;
   let style = null;
   let zoom = 1; // the player's own choice, on top of fitting the pane
@@ -99,6 +109,8 @@ exports.attach = (win, openExternal) => {
     search = url;
     await ready;
     if (!view) create();
+    if (view.webContents.isLoading() && url === last) return; // a double press is one search
+    last = url;
     view.webContents.loadURL(url).catch(() => {}); // a newer search cancels the older one
   });
   ipcMain.on('trade-bounds', (_e, b) => {

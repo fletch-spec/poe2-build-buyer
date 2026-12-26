@@ -261,7 +261,7 @@ ${r.target.stats.length ? `<div class="scroll"><table><thead><tr><th>Search</th>
 <div class="panel"><div class="row"><label>Most to pay (div) <input type="number" min="0" step="any" id="cap" value="${capFor(r.slot)}"></label>
 ${r.target.stats.length > 1 ? `<label>Match <select id="need">${Array.from({ length: on }, (_, i) => on - i).map((n) => `<option value="${n}" ${n === Math.min(s.need, on) ? 'selected' : ''}>${n === on ? `all ${on}` : `any ${n} of ${on}`}</option>`).join('')}</select></label>
 <label>Minimums at <input type="range" id="loosen" min="0.5" max="1" step="0.05" value="${s.loosen}"><output class="num">${pct(s.loosen)}</output></label>` : ''}</div>
-<div class="row"><button class="main" data-act="search">Search trade site</button><span class="dim">Too few results? Match fewer stats or lower the minimums.</span></div></div>
+<div class="row"><button class="main" data-act="search" ${held() ? 'disabled' : ''}>${searchLabel()}</button><span class="dim">Too few results? Match fewer stats or lower the minimums.</span></div></div>
 <div class="panel"><div><h3>Compare listings</h3><p class="dim">Copy items from the trade site and paste them here with their prices. The Buy list then picks the best set for your budget.</p></div><textarea id="listing" aria-label="Copied item text" placeholder="Paste copied item text here. You can paste several items at once." spellcheck="false"></textarea>
 <div class="row"><label>Price <input type="number" min="0" step="any" id="price"></label><select id="cur" aria-label="Currency">${Object.keys(CUR).map((c) => `<option value="${c}">${CUR[c]}</option>`).join('')}</select><button data-act="add">Add to ${esc(r.slot)}</button></div></div>
 ${cands.length ? candTable(cands, r) : ''}`;
@@ -317,6 +317,25 @@ const tradeView = () => {
   $('[data-trade=view]').textContent = S.fullPage ? 'Results only' : 'Full page';
   window.desktop.tradeDo(S.fullPage ? 'full' : 'results');
 };
+// The site refuses every search for a while after too many. Holding back until it is ready avoids a longer wait.
+let holdUntil = 0, holdT, refusedNow = false;
+const held = () => Math.max(0, Math.ceil((holdUntil - Date.now()) / 1000));
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+const searchLabel = () => (held() ? `Ready in ${clock(held())}` : 'Search trade site');
+function tick() {
+  clearTimeout(holdT);
+  const b = $('[data-act=search]'), left = held();
+  if (b) { b.disabled = left > 0; b.textContent = searchLabel(); }
+  $('#limit').hidden = !left;
+  $('#limit').textContent = left ? `${refusedNow ? 'The trade site is refusing searches because there were too many.' : 'Close to the trade site\'s search limit.'} Ready in ${clock(left)}.` : '';
+  if (left) holdT = setTimeout(tick, 1000); else refusedNow = false;
+}
+window.desktop.onTradeLimit(({ wait, refused, status }) => {
+  if (!wait) return toast(status === 401 || status === 403 ? 'The trade site wants you to sign in.' : `The trade site did not accept that search (${status}).`);
+  if (refused) refusedNow = true;
+  holdUntil = Math.max(holdUntil, Date.now() + wait * 1000);
+  tick();
+});
 async function openTrade(url) {
   tradeView();
   document.querySelectorAll('#tradebar button').forEach((b) => (b.disabled = false));
@@ -431,6 +450,7 @@ const acts = {
     store.removeGuide(S); await load(); render(); toast('Guide removed');
   },
   async search() {
+    if (held()) return;
     const r = row(), s = searchOf(r);
     await openTrade(await core.tradeUrl(core.buildSearch(r.target, { stats: s.stats, loosen: s.loosen, need: s.need, cap: capFor(r.slot) }), S.league));
   },

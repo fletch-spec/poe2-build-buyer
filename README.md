@@ -38,7 +38,7 @@ The installed app checks this project's GitHub releases once each time it starts
 
 - "Guide match" is the share of the guide's stat minimums an item meets. It is not a damage calculation.
 - Resistance, attribute and life changes come from flat mods only.
-- The app makes no requests to poe.ninja, Mobalytics or the trade API. Guides open in your own browser, and the app reads only what you download or copy there. For 15 minutes after you open the Guides menu, it looks in Downloads for `.zip` and `.build` files no older than that. Trade pages open in a pane inside the app, which it never reads. It only hides the parts around the results, and **Full page** brings them back.
+- The app makes no requests to poe.ninja, Mobalytics or the trade API. Guides open in your own browser, and the app reads only what you download or copy there. For 15 minutes after you open the Guides menu, it looks in Downloads for `.zip` and `.build` files no older than that. Trade pages open in a pane inside the app, which it never reads. It only notes whether the trade site accepted a search, and how close you are to its search limit, so it can hold the next search until the site is ready. It only hides the parts around the results, and **Full page** brings them back.
 - Item pictures load from the game's image server. Items missing from the Exiled Exchange 2 data show as text.
 - Prices are typed in by hand. Rates can be typed in too, or filled by **Sync rates**, which asks [poe2scout.com](https://poe2scout.com) for the league's exalted and chaos rates only when pressed.
 
@@ -50,6 +50,7 @@ The installed app checks this project's GitHub releases once each time it starts
 - `src/feedback.js`: what a feedback note and file contain
 - `main.cjs`: the window and allowed links
 - `trade.cjs`: the trade pane. The sign-in is kept between runs, encrypted for your Windows account
+- `limits.cjs`: works out the wait from the trade site's own limit headers
 - `scripts/icons.mjs`: regenerates `src/icondata.js`, the list of picture addresses
 - `copied.cjs`: reads a copied guide page from the clipboard, only when asked
 - `downloads.cjs`: picks up a guide's build file from Downloads, only after you open the Guides menu
