@@ -13,7 +13,7 @@ const SHARE = { Amulet: 0.25, Gloves: 0.15, 'Ring 1': 0.15, 'Body Armour': 0.15,
 const S = {
   pob: samplePob, guideName: preset.name, variants: preset.variants, league: preset.league, variant: 'Oro Sacrifice Budget',
   money: { div: 100, ex: 0, chaos: 0 }, rates: { ex: 300, chaos: 0 }, reserve: 6,
-  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45,
+  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false,
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
 let saveFailed = false;
@@ -107,28 +107,38 @@ function crop(b) {
 }
 
 /* ---------- gear ---------- */
-// Grid areas (row / column / row end / column end) matching the game's inventory screen.
+// Where the game's inventory screen puts each slot: left, top, width, height in game pixels, on a 646 x 471 board.
+const BOARD = [646, 471];
 const PLACE = {
-  'Weapon 1': '1/1/4/2', Helmet: '1/3/2/4', 'Weapon 2': '1/5/4/6', 'Body Armour': '2/3/4/4', Amulet: '2/4/3/5', 'Ring 1': '3/2/4/3', 'Ring 2': '3/4/4/5',
-  Gloves: '4/1/5/3', Belt: '4/3/5/4', Boots: '4/4/5/6', 'Flask 1': '5/1/6/2', 'Charm 1': '5/2/6/3', 'Charm 2': '5/3/6/4', 'Charm 3': '5/4/6/5', 'Flask 2': '5/5/6/6',
+  'Weapon 1 Swap': [5, 18, 54, 106], 'Weapon 1 Set 3': [5, 128, 54, 106], 'Weapon 1': [65, 18, 107, 212],
+  Helmet: [270, 6, 108, 106], 'Body Armour': [270, 124, 108, 158], Belt: [270, 294, 108, 54],
+  Amulet: [399, 111, 56, 56], 'Ring 1': [192, 176, 56, 56], 'Ring 2': [399, 176, 56, 56],
+  'Weapon 2': [476, 18, 107, 212], 'Weapon 2 Swap': [589, 18, 54, 106], 'Weapon 2 Set 3': [589, 128, 54, 106],
+  Gloves: [140, 241, 108, 106], Boots: [398, 241, 108, 106],
+  'Flask 1': [168, 361, 53, 106], 'Flask 2': [428, 361, 53, 106],
+  ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((n) => [`Charm ${n + 1}`, [246 + (n % 3) * 53, 361 + (n > 2 ? 53 : 0), 52, 52]])),
 };
-/** The item's picture with its name below. Without a picture, the slot and name stand alone. */
+const at100 = (p) => `left:${p[0] / BOARD[0] * 100}%;top:${p[1] / BOARD[1] * 100}%;width:${p[2] / BOARD[0] * 100}%;height:${p[3] / BOARD[1] * 100}%`;
+/** The item's picture. Without one, the slot and name stand in for it. */
 function faceView(slot, item) {
   const src = iconFor(item);
-  return `${src ? `<img src="${esc(src)}" alt="" draggable="false">` : ''}<small class="where">${esc(slot)}</small><span class="name ${esc(item?.rarity || 'dim')}">${esc(item?.name || 'Empty')}</span>`;
+  return src ? `<img src="${esc(src)}" alt="" draggable="false">` : `<span class="where">${esc(item || !/^Charm/.test(slot) ? slot.replace(/^Weapon \d (?=S)/, '') : '')}</span>${item ? `<span class="name ${esc(item.rarity)}">${esc(item.name)}</span>` : ''}`;
 }
-function slotView(x, current) {
-  const n = S.cands.filter((c) => c.slot === x.slot).length, full = x.score >= 0.999, held = kept(x);
-  return `<button class="slot ${held ? 'held' : 'todo'}" data-slot="${esc(x.slot)}" aria-current="${current}" title="${esc(`${x.slot}: ${x.item?.name || 'Empty'}`)}" style="grid-area:${PLACE[x.slot] || 'auto'}"><small class="${full ? 'ok' : ''}">${held && !full ? 'keeping' : pct(x.score)}${n ? `, ${n} listed` : ''}</small>
-${faceView(x.slot, x.item)}<span class="bar ${full ? 'full' : ''}"><i style="width:${pct(x.score)}"></i></span></button>`;
+function slotView(slot, x, current) {
+  const p = PLACE[slot], item = x ? x.item : build.slots[slot], name = item?.name || 'Empty';
+  const cls = `slot${p && p[2] < 60 ? ' small' : ''}`, style = p ? `style="${at100(p)}"` : '';
+  if (!x) return `<div class="${cls} none" title="${esc(`${slot}: ${name}. Not in this stage of the guide.`)}" ${style}>${faceView(slot, item)}</div>`;
+  const n = S.cands.filter((c) => c.slot === slot).length, full = x.score >= 0.999, held = kept(x);
+  const note = `${slot}: ${name}. ${pct(x.score)} match${held ? ', keeping' : ''}${n ? `, ${n} listed` : ''}`;
+  return `<button class="${cls} ${held ? 'held' : 'todo'}" data-slot="${esc(slot)}" aria-current="${current}" aria-label="${esc(note)}" title="${esc(note)}" ${style}>${faceView(slot, item)}
+<span class="match">${pct(x.score)}</span>${n ? `<span class="listed">${n}</span>` : ''}<span class="bar ${full ? 'full' : ''}"><i style="width:${pct(x.score)}"></i></span></button>`;
 }
 function gearView() {
   if (!build || !rows.length) return '<div class="empty"><h2>Load a build and a guide first</h2><button class="main" data-tab="setup">Open setup</button></div>';
   const r = rows.find((x) => x.slot === S.slot) || rows[0], extra = rows.filter((x) => !PLACE[x.slot]).sort((a, b) => a.slot.localeCompare(b.slot, 'en', { numeric: true }));
-  return `<div class="gear"><div class="slots"><div class="doll">${Object.keys(PLACE).map((p) => {
-    const x = rows.find((y) => y.slot === p), it = build.slots[p];
-    return x ? slotView(x, x === r) : `<div class="slot none" title="${esc(`${p}: ${it?.name || 'Empty'}`)}" style="grid-area:${PLACE[p]}"><small>not in guide</small>${faceView(p, it)}</div>`;
-  }).join('')}</div>${extra.length ? `<div class="more">${extra.map((x) => slotView(x, x === r)).join('')}</div>` : ''}</div><div class="detail">${detailView(r)}</div></div>`;
+  return `<div class="gear"><div class="slots"><div class="board">${Object.keys(PLACE).map((slot) => slotView(slot, rows.find((y) => y.slot === slot), slot === r.slot)).join('')}</div>
+${extra.length ? `<div class="more">${extra.map((x) => slotView(x.slot, x, x === r)).join('')}</div>` : ''}
+<p class="key"><span class="held"></span>Keep <span class="todo"></span>Upgrade <span class="listed">2</span>Listings added</p></div><div class="detail">${detailView(r)}</div></div>`;
 }
 const wants = (t) => t.name || t.type || `${/^(Gloves|Boots)$/.test(t.group) ? '' : 'a '}${/Flask/.test(t.group) ? 'magic' : 'rare'} ${/^Weapon/.test(t.group) ? (t.group === 'Weapon 1' ? 'weapon' : 'off-hand') : t.group.toLowerCase()}`;
 const searchOf = (r) => (search[r.slot] ??= { stats: r.target.stats.map((s) => ({ ...s, on: true })), loosen: 1, need: r.target.stats.length });
@@ -191,7 +201,12 @@ const placeTrade = () => {
 };
 new ResizeObserver(placeTrade).observe($('#tradebox'));
 addEventListener('resize', placeTrade);
+const tradeView = () => {
+  $('[data-trade=view]').textContent = S.fullPage ? 'Results only' : 'Full page';
+  window.desktop.tradeDo(S.fullPage ? 'full' : 'results');
+};
 async function openTrade(url) {
+  tradeView();
   $('#trade').hidden = $('#split').hidden = false;
   document.body.classList.add('trading');
   $('#tradehost').textContent = 'Loading';
@@ -248,7 +263,7 @@ const acts = {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
-  if (d.trade) { if (d.trade === 'close') closeTrade(); else window.desktop.tradeDo(d.trade); return; }
+  if (d.trade) { if (d.trade === 'close') closeTrade(); else if (d.trade === 'view') { S.fullPage = !S.fullPage; tradeView(); save(); } else window.desktop.tradeDo(d.trade); return; }
   if (d.tab) { S.tab = d.tab; render(); $('main').scrollTop = 0; }
   else if (d.slot) { S.slot = d.slot; S.tab = 'gear'; render(); $('.detail').scrollTop = 0; }
   else if (d.del) { S.cands = S.cands.filter((c) => c.id !== +d.del); render(); }

@@ -21,7 +21,7 @@ The first run downloads Electron.
 
 - "Guide match" is the share of the guide's stat minimums an item meets. It is not a damage calculation.
 - Resistance, attribute and life changes come from flat mods only.
-- The app makes no requests to poe.ninja, Mobalytics or the trade API. Trade pages open in a pane inside the app, which it never reads.
+- The app makes no requests to poe.ninja, Mobalytics or the trade API. Trade pages open in a pane inside the app, which it never reads. It only hides the parts around the results, and **Full page** brings them back.
 - Item pictures load from the game's image server. Items missing from the Exiled Exchange 2 data show as text.
 - Prices and currency rates are typed in by hand.
 

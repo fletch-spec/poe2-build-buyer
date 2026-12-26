@@ -4,6 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const SITES = new Set(['pathofexile2.com', 'www.pathofexile2.com', 'pathofexile.com', 'www.pathofexile.com']);
+// Hides everything on a trade page except the results. If the page is ever rebuilt, nothing matches and it shows in full.
+const only = (box) => `:has(${box}) > :not(:has(${box}), ${box}, script, style, [class*=toast], [id*=toast], [class*=modal])`;
+const RESULTS_ONLY = `
+.account-bar, .poe2-nav { display: none !important }
+body:has(.results) ${only('.results')}, body:not(:has(.results)) ${only('.resultset')} { display: none !important }
+:has(.results, .resultset) { margin-top: 0 !important; padding-top: 0 !important; min-height: 0 !important }
+`;
 const parse = (url) => { try { return new URL(url); } catch { return null; } };
 const isTrade = (url) => { const u = parse(url); return u?.protocol === 'https:' && SITES.has(u.hostname); };
 
@@ -43,6 +50,16 @@ exports.attach = (win, openExternal) => {
   const ready = keepSignIn(ses);
   let view = null;
   let search = '';
+  let compact = true;
+  let style = null;
+  const restyle = async () => {
+    const wc = view?.webContents;
+    if (!wc) return;
+    const on = compact && isTrade(wc.getURL()) && parse(wc.getURL()).pathname.startsWith('/trade');
+    const old = style; style = null;
+    if (old) await old.then((key) => wc.removeInsertedCSS(key)).catch(() => {});
+    if (on) style = wc.insertCSS(RESULTS_ONLY, { cssOrigin: 'user' });
+  };
   const send = () => {
     if (!view || win.isDestroyed()) return;
     const wc = view.webContents, h = wc.navigationHistory;
@@ -57,9 +74,11 @@ exports.attach = (win, openExternal) => {
   const create = () => {
     view = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false } });
     view.setBackgroundColor('#080706');
+    style = null;
     view.setVisible(false); // until the app says where it goes
     const wc = view.webContents;
     for (const e of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated']) wc.on(e, send);
+    wc.on('dom-ready', () => { style = null; restyle(); });
     // Sign-in providers live on other sites, so any https page may load here. The toolbar shows whose page it is.
     wc.on('will-navigate', (e) => { if (parse(e.url)?.protocol !== 'https:') e.preventDefault(); });
     wc.setWindowOpenHandler(({ url }) => { if (isTrade(url)) wc.loadURL(url).catch(() => {}); else openExternal(url); return { action: 'deny' }; });
@@ -81,6 +100,7 @@ exports.attach = (win, openExternal) => {
   });
   ipcMain.on('trade-do', (_e, what) => {
     if (what === 'close') return close();
+    if (what === 'results' || what === 'full') { compact = what === 'results'; return restyle(); }
     const wc = view?.webContents;
     if (!wc) return;
     if (what === 'back') wc.navigationHistory.goBack();
