@@ -1,6 +1,6 @@
 {
   "name": "poe2-build-buyer",
-  "version": "0.3.0-beta.5",
+  "version": "0.3.0-beta.6",
   "description": "Compare a PoE2 build with a guide and plan purchases within a budget",
   "main": "main.cjs",
   "scripts": {
