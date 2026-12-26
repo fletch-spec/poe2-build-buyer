@@ -20,7 +20,7 @@ const character = (c = {}) => ({
 
 /** The saved state, with shortcuts to whatever is open now. The shortcuts are not enumerable, so they are never saved. */
 export function openStore(text, oldText) {
-  const S = { chars: [], char: '', guides: [], rates: { ex: 300, chaos: 0 }, boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null, engine: true, goal: 'guide', noHold: false };
+  const S = { chars: [], char: '', guides: [], rates: { ex: 300, chaos: 0 }, boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null, engine: true, goal: 'guide', limit: false, noHold: false };
   const saved = read(text), old = saved ? null : read(oldText);
   for (const from of [saved, old]) for (const k in S) if (from?.[k] != null && Array.isArray(from[k]) === Array.isArray(S[k])) S[k] = from[k];
   if (old) {
@@ -37,6 +37,7 @@ export function openStore(text, oldText) {
   if (!['gear', 'plan'].includes(S.tab)) S.tab = 'gear';
   if (!['guide', 'dps', 'ehp'].includes(S.goal)) S.goal = 'guide';
   S.engine = S.engine !== false;
+  S.limit = S.limit === true;
   // Up to 0.3.0-beta.7 every character started with 6 div held back. That is now 0, once, for those who never changed it.
   if (!S.noHold) { for (const c of S.chars) if (c.reserve === 6) c.reserve = 0; S.noHold = true; }
 

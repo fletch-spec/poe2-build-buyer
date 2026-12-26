@@ -306,7 +306,7 @@ ${r.target.stats.length ? `<div class="scroll"><table><thead><tr><th>Search</th>
     const v = core.valueOf(r.eff, x.id), good = x.min == null ? !!v : v >= x.min;
     return `<tr><td><input type="checkbox" data-on="${i}" ${x.on ? 'checked' : ''} aria-label="Include ${esc(x.label)}"></td><td>${esc(x.label.replace(/#/g, 'X'))}</td>${r.target.name ? '' : `<td>${weightView(x, i)}</td>`}<td class="r">${x.min == null ? 'any' : `<input type="number" step="any" data-min="${i}" value="${x.min}" aria-label="Minimum ${esc(x.label)}">`}</td><td class="r ${good ? 'ok' : 'bad'}">${fmt(v)}</td></tr>`;
   }).join('')}</tbody></table></div>${r.target.name ? '' : `<p class="dim">Importance sets how much a stat counts, for this character in every slot.${Object.keys(S.weights).length ? ' <button class="link" data-act="evenly">Set all to Normal</button>' : ''}</p>`}` : ''}
-<div class="panel"><div class="row"><label>Most to pay (div) <input type="number" min="0" step="any" id="cap" value="${capFor(r.slot)}"></label>
+<div class="panel"><div class="row"><label class="row" title="Off: the search shows matching items at any price"><input type="checkbox" id="limit" ${S.limit ? 'checked' : ''}> Limit price</label>${S.limit ? `<label>Most to pay (div) <input type="number" min="0" step="any" id="cap" value="${capFor(r.slot)}"></label>` : ''}
 ${r.target.stats.length > 1 ? `<label>Match <select id="need">${Array.from({ length: on }, (_, i) => on - i).map((n) => `<option value="${n}" ${n === Math.min(s.need, on) ? 'selected' : ''}>${n === on ? `all ${on}` : `any ${n} of ${on}`}</option>`).join('')}</select></label>
 <label>Minimums at <input type="range" id="loosen" min="0.5" max="1" step="0.05" value="${s.loosen}"><output class="num">${pct(s.loosen)}</output></label>` : ''}</div>
 <div class="row"><button class="main" data-act="search" ${held() ? 'disabled' : ''}>${searchLabel()}</button><span class="dim">Too few results? Match fewer stats or lower the minimums.</span></div></div>
@@ -383,7 +383,7 @@ ${picks.length ? `<div><h2>${picks.length === 1 ? 'Buy this item' : `Buy these $
     : `<div class="empty"><h2>${S.cands.length ? 'Nothing worth buying yet' : 'No listings yet'}</h2><p>${S.cands.length ? 'The reason for each listing is below.' : 'Search a slot, then paste a few listings back in.'}</p></div>`}
 ${S.cands.length && realNote() ? `<p class="dim">${realNote()}</p>` : ''}
 ${out.length ? `<div><h2>Left out</h2><div class="scroll"><table><thead><tr><th>Slot</th><th>Listing</th><th>Why</th></tr></thead><tbody>${out.map((c) => `<tr><td><button class="link" data-slot="${esc(c.slot)}">${esc(c.slot)}</button></td><td class="${esc(c.item.rarity)}">${esc(c.item.name)}</td><td>${esc(leftOut(c, goal))}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
-${todo.length ? `<div><h2>Slots with no listings</h2><div class="scroll"><table><thead><tr><th>Slot</th><th>Guide wants</th><th class="r">Match now</th><th class="r">Most to pay</th></tr></thead><tbody>${todo.map((x) => `<tr><td><button class="link" data-slot="${esc(x.slot)}">${esc(x.slot)}</button></td><td>${esc(wants(x.target))}</td><td class="r">${pct(x.score)}</td><td class="r">${capFor(x.slot)} div</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+${todo.length ? `<div><h2>Slots with no listings</h2><div class="scroll"><table><thead><tr><th>Slot</th><th>Guide wants</th><th class="r">Match now</th><th class="r">Share of budget</th></tr></thead><tbody>${todo.map((x) => `<tr><td><button class="link" data-slot="${esc(x.slot)}">${esc(x.slot)}</button></td><td>${esc(wants(x.target))}</td><td class="r">${pct(x.score)}</td><td class="r">${capFor(x.slot)} div</td></tr>`).join('')}</tbody></table></div></div>` : ''}
 <p class="dim">Match counts how many guide stats an item meets, by the importance you set. ${realOn() ? 'DPS and defences are worked out by Path of Building\'s engine, with the skill and settings saved in your build code.' : 'It does not calculate damage. Percentage bonuses, runes you would add and set effects are not simulated.'} Not affiliated with or endorsed by Grinding Gear Games.</p></div>`;
 }
 
@@ -539,7 +539,7 @@ const acts = {
   async search() {
     if (held()) return;
     const r = row(), s = searchOf(r);
-    await openTrade(await core.tradeUrl(core.buildSearch(r.target, { stats: s.stats, loosen: s.loosen, need: s.need, cap: capFor(r.slot) }), S.league));
+    await openTrade(await core.tradeUrl(core.buildSearch(r.target, { stats: s.stats, loosen: s.loosen, need: s.need, cap: S.limit ? capFor(r.slot) : null }), S.league));
   },
   async rates() {
     if (syncing) return;
@@ -609,6 +609,7 @@ document.addEventListener('change', async (e) => {
   else if (t.id === 'engine') { S.engine = t.checked; if (!S.engine) window.desktop.engineStop(); real.open(buildXml); }
   else if (t.id === 'goal') S.goal = t.value;
   else if (t.id === 'keep') S.keep[row().slot] = t.checked;
+  else if (t.id === 'limit') S.limit = t.checked;
   else if (t.id === 'cap') S.caps[row().slot] = n;
   else if (d.price) S.cands.find((c) => c.id === +d.price).price.amount = t.value === '' ? null : n;
   else if (d.cur) S.cands.find((c) => c.id === +d.cur).price.currency = t.value;

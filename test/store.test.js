@@ -86,7 +86,7 @@ test('stat importance belongs to a character and is saved', () => {
 
 test('nothing is held back unless the player says so', () => {
   const S = st.openStore('', '');
-  assert.equal(S.reserve, 0);
+  assert.deepEqual([S.reserve, S.limit], [0, false]);
   S.reserve = 6; const again = st.openStore(JSON.stringify(S), '');
   assert.equal(again.reserve, 6);
   const before = JSON.parse(JSON.stringify(S)); delete before.noHold;
