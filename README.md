@@ -51,6 +51,7 @@ The installed app checks this project's GitHub releases once each time it starts
 - `main.cjs`: the window and allowed links
 - `trade.cjs`: the trade pane. The sign-in is kept between runs, encrypted for your Windows account
 - `limits.cjs`: works out the wait from the trade site's own limit headers
+- `scripts/data.mjs`: regenerates `src/statdata.js` and `src/itemdata.js`. After a game patch, `npm run data` runs all three generators and lists what changed
 - `scripts/icons.mjs`: regenerates `src/icondata.js`, the list of picture addresses
 - `copied.cjs`: reads a copied guide page from the clipboard, only when asked
 - `downloads.cjs`: picks up a guide's build file from Downloads, only after you open the Guides menu

@@ -5,7 +5,8 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/core.test.js test/store.test.js test/files.test.js test/limits.test.js",
+    "test": "node --test test/core.test.js test/store.test.js test/files.test.js test/limits.test.js test/data.test.js",
+    "data": "node scripts/data.mjs && node scripts/hands.mjs && node scripts/icons.mjs",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },
   "license": "UNLICENSED",
