@@ -75,3 +75,20 @@ test('stages copied from one page collect in one guide', () => {
   st.addStage(S, [6], {}); st.addStage(S, [7], {}); // nothing known about the page
   assert.deepEqual([S.guides.length, S.guideName, Object.keys(S.variants)], [3, 'My guide', ['Stage 1', 'Stage 2']]);
 });
+test('stat importance belongs to a character and is saved', () => {
+  const S = st.openStore(null, JSON.stringify(old));
+  st.setWeight(S, 'explicit.stat_1', 2); st.setWeight(S, 'explicit.stat_2', 0); st.setWeight(S, 'explicit.stat_3', 0.5); st.setWeight(S, 'explicit.stat_3', 1);
+  assert.deepEqual(again(S).weights, { 'explicit.stat_1': 2, 'explicit.stat_2': 0 });
+  st.addChar(S);
+  assert.deepEqual(S.weights, {});
+  for (const weights of [null, 'x', [], { a: 'high', b: -1, c: null }]) assert.deepEqual(st.openStore(JSON.stringify({ chars: [{ weights }] }), null).weights, {}, JSON.stringify(weights));
+});
+
+test('nothing is held back unless the player says so', () => {
+  const S = st.openStore('', '');
+  assert.deepEqual([S.reserve, S.limit], [0, false]);
+  S.reserve = 6; const again = st.openStore(JSON.stringify(S), '');
+  assert.equal(again.reserve, 6);
+  const before = JSON.parse(JSON.stringify(S)); delete before.noHold;
+  assert.equal(st.openStore(JSON.stringify(before), '').reserve, 0);
+});

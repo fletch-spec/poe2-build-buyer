@@ -12,14 +12,15 @@ const unique = (name, taken) => { let out = name; for (let n = 2; taken.includes
 
 const character = (c = {}) => ({
   id: newId(), name: '', is: '', pob: '', guide: '', ...c,
-  money: { div: 100, ex: 0, chaos: 0, ...c.money }, reserve: c.reserve ?? 6,
+  money: { div: 100, ex: 0, chaos: 0, ...c.money }, reserve: c.reserve ?? 0,
   stages: { ...c.stages }, // guide id -> the stage last open
   spots: { ...c.spots }, // "guide id/stage" -> listings, ticks and price limits
+  weights: Object.fromEntries(Object.entries(isObj(c.weights) ? c.weights : {}).filter(([, w]) => w >= 0 && Number.isFinite(w))), // stat id -> how much it matters, 1 when missing
 });
 
 /** The saved state, with shortcuts to whatever is open now. The shortcuts are not enumerable, so they are never saved. */
 export function openStore(text, oldText) {
-  const S = { chars: [], char: '', guides: [], rates: { ex: 300, chaos: 0 }, boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null };
+  const S = { chars: [], char: '', guides: [], rates: { ex: 300, chaos: 0 }, boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null, engine: true, goal: 'guide', limit: false, noHold: false };
   const saved = read(text), old = saved ? null : read(oldText);
   for (const from of [saved, old]) for (const k in S) if (from?.[k] != null && Array.isArray(from[k]) === Array.isArray(S[k])) S[k] = from[k];
   if (old) {
@@ -34,6 +35,11 @@ export function openStore(text, oldText) {
   S.chars = S.chars.filter(isObj).map(character);
   if (!S.chars.length) S.chars = [character()];
   if (!['gear', 'plan'].includes(S.tab)) S.tab = 'gear';
+  if (!['guide', 'dps', 'ehp'].includes(S.goal)) S.goal = 'guide';
+  S.engine = S.engine !== false;
+  S.limit = S.limit === true;
+  // Up to 0.3.0-beta.7 every character started with 6 div held back. That is now 0, once, for those who never changed it.
+  if (!S.noHold) { for (const c of S.chars) if (c.reserve === 6) c.reserve = 0; S.noHold = true; }
 
   const on = (name, get, set) => Object.defineProperty(S, name, { get, set });
   on('me', () => S.chars.find((c) => c.id === S.char) || S.chars[0]);
@@ -44,7 +50,7 @@ export function openStore(text, oldText) {
   on('variant', () => { const v = S.me.stages[S.me.guide]; return Object.hasOwn(S.variants, v) ? v : Object.keys(S.variants)[0] || ''; }, (v) => { S.me.stages[S.me.guide] = v; });
   on('spot', () => { const v = S.variant; return v ? (S.me.spots[`${S.me.guide}/${v}`] ??= { cands: [], keep: {}, caps: {} }) : { cands: [], keep: {}, caps: {} }; });
   for (const k of ['cands', 'keep', 'caps']) on(k, () => S.spot[k], (v) => { S.spot[k] = v; });
-  for (const k of ['pob', 'money', 'reserve']) on(k, () => S.me[k], (v) => { S.me[k] = v; });
+  for (const k of ['pob', 'money', 'reserve', 'weights']) on(k, () => S.me[k], (v) => { S.me[k] = v; });
   return S;
 }
 
@@ -64,6 +70,10 @@ export function removeChar(S) {
 }
 /** New gear makes the old ticks wrong. Listings stay. */
 export const clearTicks = (S) => Object.values(S.me.spots).forEach((s) => { s.keep = {}; });
+
+export function setWeight(S, id, w) {
+  if (w === 1) delete S.weights[id]; else S.weights[id] = w;
+}
 
 export const uniqueGuideName = (S, name, self) => unique(name.trim() || NO_GUIDE, S.guides.filter((g) => g !== self).map((g) => g.name));
 
