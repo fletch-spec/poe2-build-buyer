@@ -83,3 +83,12 @@ test('stat importance belongs to a character and is saved', () => {
   assert.deepEqual(S.weights, {});
   for (const weights of [null, 'x', [], { a: 'high', b: -1, c: null }]) assert.deepEqual(st.openStore(JSON.stringify({ chars: [{ weights }] }), null).weights, {}, JSON.stringify(weights));
 });
+
+test('nothing is held back unless the player says so', () => {
+  const S = st.openStore('', '');
+  assert.equal(S.reserve, 0);
+  S.reserve = 6; const again = st.openStore(JSON.stringify(S), '');
+  assert.equal(again.reserve, 6);
+  const before = JSON.parse(JSON.stringify(S)); delete before.noHold;
+  assert.equal(st.openStore(JSON.stringify(before), '').reserve, 0);
+});

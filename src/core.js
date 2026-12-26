@@ -175,6 +175,56 @@ export function parseCopiedItem(raw) {
   if (note) item.price = { amount: +note[1], currency: /^d/i.test(note[2]) ? 'div' : /^e/i.test(note[2]) ? 'ex' : 'chaos' };
   return item;
 }
+const PRICE = /(?:~(?:b\/o|price)\s+|Asking Price:\s*)([\d.,]+)\s*[×x]?\s*(divine|div|exalted|exalt|ex|chaos)\b/i;
+const SOCKETED = /^(Weapon|Helmet|Body Armour|Gloves|Boots)/;
+const HEAD = /^(Item Level|Requires|Quality)\b/;
+/** A listing starts with its name and base, which the copied text runs together: "Brood BrowKamasan Tiara". Magic items have one name around the base. */
+const pageHead = (lines, i) => {
+  const l = lines[i];
+  // Only the class may come between the name and properties such as "Item Level: 80".
+  const next = lines.slice(i + 1, i + 14), props = next[0]?.includes(':') ? next : next.slice(1), at = props.findIndex((x) => HEAD.test(x));
+  if (l.length > 90 || /[\d:%~]/.test(l) || at < 0 || props.slice(0, at).some((x) => !x.includes(':'))) return null;
+  const base = BASES.find((b) => l.includes(b));
+  if (!base) return null;
+  if (l === base) return { name: i && !/[\d:%~]/.test(lines[i - 1]) ? lines[i - 1] : '', base };
+  return l.endsWith(base) && l.at(-base.length - 1) !== ' ' ? { name: l.slice(0, -base.length), base } : { name: '', base: l };
+};
+/**
+ * Text selected on the trade page, rewritten the way the game copies items. Empty when it is not from there.
+ * kinds: item line -> rune, enchant, implicit and so on, when the copied page says so.
+ */
+export function fromPage(text, kinds = new Map()) {
+  if (/^(Item Class|Rarity):/m.test(text)) return [];
+  const lines = text.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  // The line after a head is the item's class, and some classes, such as Ring, are bases too.
+  const starts = lines.map((_, i) => ({ i, ...pageHead(lines, i) })).filter((h) => h.base).filter((h, n, all) => all[n - 1]?.i !== h.i - 1);
+  return starts.map(({ i, name, base }, n) => {
+    const block = lines.slice(i + 1, starts[n + 1]?.i), end = block.findIndex((l) => /^Asking Price:/.test(l));
+    const body = end < 0 ? block : block.slice(0, end + 1), top = body.findLastIndex((l) => HEAD.test(l));
+    const props = body.slice(0, top + 1), cls = props[0] && !props[0].includes(':') ? props.shift() : '';
+    const states = body.filter((l) => /^(Corrupted|Mirrored|Sanctified|Unidentified)$/.test(l)), price = body.map((l) => l.match(PRICE)).find(Boolean);
+    const stop = body.findIndex((l, j) => j > top && (/^(Corrupted|Mirrored|Sanctified|Unidentified)$/.test(l) || PRICE.test(l) || /^(Asking Price:|~|(\w+ )?DPS[\d.])/.test(l)));
+    const mods = body.slice(top + 1, stop < 0 ? undefined : stop).map((l) => l.replace(/^Grants Skill (?=Level)/, 'Grants Skill: '));
+    // Runes are listed first. Where the page does not say, a line whose stat comes again further down must be one, and so is what stands before it.
+    const shape = (l) => l.replace(NUM, '#');
+    const runes = mods.findLastIndex((l, j) => /^Bonded:/.test(l) || mods.slice(j + 1).some((m) => shape(m) === shape(l)));
+    const kind = (l, j) => kinds.get(l) || (j <= runes && SOCKETED.test(baseSlot[base] || '') ? 'rune' : '');
+    const rarity = uniqueSlot[name] ? 'Unique' : name ? 'Rare' : 'Magic';
+    return [cls && `Item Class: ${cls}`, `Rarity: ${rarity}`, name, base, '--------', ...props, '--------', ...mods.map((l, j) => l + (kind(l, j) && kind(l, j) !== 'explicit' ? ` (${kind(l, j)})` : '')), ...(states.length ? ['--------', ...states] : []), ...(price ? ['--------', `Note: ~b/o ${price[1].replace(/,/g, '')} ${price[2].toLowerCase()}`] : [])].filter(Boolean).join('\n');
+  });
+}
+/** A listing pasted before trade page text was understood, read again. Its price is left as it was. */
+export function reread(c) {
+  const [raw] = c.raw ? fromPage(c.raw) : [];
+  return raw ? { ...c, raw, item: parseCopiedItem(raw) } : c;
+}
+/** Where a pasted item goes: the open slot if it fits there, else the first slot it does fit. */
+export function slotFor(item, open, slots) {
+  const base = item.base || BASES.find((b) => item.name.includes(b)), kind = uniqueSlot[item.name] || baseSlot[base] || baseSlot[BASES.find((b) => (base || '').includes(b))];
+  const group = { 'Life Flask': 'Flask 1', 'Mana Flask': 'Flask 2' }[kind] || kind;
+  const fits = (s) => (/^Weapon/.test(group) && s === open ? /^Weapon/.test(s) : s.startsWith(group));
+  return !group || fits(open) ? open : slots.find(fits) || open;
+}
 export const splitListings = (t) => {
   const key = /^Item Class:/m.test(t) ? /^(?=Item Class:)/m : /^(?=Rarity:)/m;
   return t.split(key).map((s) => s.trim()).filter((s) => s.length > 10);
@@ -433,7 +483,7 @@ export function buildSearch(target, { stats = target.stats.map((s) => ({ ...s, o
 }
 
 /* ---------- money and plan ---------- */
-export const toDiv = (p, rates) => !p ? NaN : p.currency === 'div' ? p.amount : rates[p.currency] > 0 ? p.amount / rates[p.currency] : NaN;
+export const toDiv = (p, rates) => p?.amount == null ? NaN : p.currency === 'div' ? p.amount : rates[p.currency] > 0 ? p.amount / rates[p.currency] : NaN;
 
 const NON_ACTIVE = /Swap|Set 3|extra/;
 export function totalsOf(slots) {
@@ -451,6 +501,7 @@ export function check(build, swaps) {
   const after = totalsOf({ ...build.slots, ...swaps });
   const delta = {};
   for (const k in before) delta[k] = after[k] - before[k];
+  const unmet = [];
   const breaks = [];
   const warns = [];
   for (const r of RES) {
@@ -460,9 +511,9 @@ export function check(build, swaps) {
   }
   for (const a of ATTR) {
     const [have, req] = build.attr[a];
-    if (delta[a] < 0 && have >= req && have + delta[a] < req) breaks.push(`${a} ${have + delta[a]} (needs ${req})`);
+    if (delta[a] < 0 && have >= req && have + delta[a] < req) unmet.push(`${a} ${have + delta[a]} (needs ${req})`);
   }
-  return { delta, breaks, warns };
+  return { delta, breaks: [...breaks, ...unmet], warns, unmet };
 }
 
 /** A planned set with what it changes when worn. */
@@ -475,7 +526,7 @@ export const weight = (slot) => (/^(Flask|Charm|Jewel)/.test(slot) ? 0.25 : 1);
  * Best set of candidates within budget that keeps resistances and attributes legal. `sets` holds the best few, best first.
  * gainOf(candidate, row) says what one item is worth. Without it, that is how much closer to the guide it is.
  */
-export function plan(build, rows, candidates, budget, rates, { maxNodes = 400000, few = 1, gainOf = (c, row) => (score(c.item, row.target) - row.score) * weight(row.slot) } = {}) {
+export function plan(build, rows, candidates, budget, rates, { maxNodes = 400000, few = 1, lax = false, gainOf = (c, row) => (score(c.item, row.target) - row.score) * weight(row.slot) } = {}) {
   const groups = rows.map((row) => ({
     row,
     opts: candidates.filter((c) => c.slot === row.slot).map((c) => ({ c, div: toDiv(c.price, rates), gain: gainOf(c, row) }))
@@ -490,7 +541,7 @@ export function plan(build, rows, candidates, budget, rates, { maxNodes = 400000
   const picks = [];
   (function go(i, gain, cost, added) {
     if (++nodes > maxNodes) return;
-    if (added && better(gain, cost, sets[few - 1]) && !check(build, swaps).breaks.length) {
+    if (added && better(gain, cost, sets[few - 1]) && !check(build, swaps)[lax ? 'unmet' : 'breaks'].length) {
       const at = sets.findIndex((t) => better(gain, cost, t));
       sets.splice(at < 0 ? sets.length : at, 0, { gain, cost, picks: [...picks] });
       sets.length = Math.min(sets.length, few);

@@ -1,3 +1,5 @@
+import { baseSlot } from '../src/itemdata.js';
+import { helmet, dagger } from './sample-listings.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../src/core.js';
@@ -173,4 +175,39 @@ test('the plan follows what matters most', () => {
   const cand = [a, b].map((s, i) => ({ id: i, slot: 'Boots', item: item({ ...all, [key(s.id)]: 0 }), price: { amount: 1, currency: 'div' } })); // each lacks one stat
   const picks = (w) => c.plan(build, c.weigh(rows, w), cand, 5, {}).picks.map((p) => p.c.id);
   assert.deepEqual([picks({ [a.id]: 2 }), picks({ [b.id]: 2 })], [[1], [0]]);
+});
+
+test('text selected on the trade page is read like a copied item, price included', () => {
+  const all = c.fromPage(`${helmet}\nSeller\nDirect Whisper\n${dagger}`).map(c.parseCopiedItem);
+  assert.deepEqual(all.map((i) => [i.name, i.base, i.rarity, i.price]), [['Brood Brow', 'Kamasan Tiara', 'RARE', { amount: 1, currency: 'div' }], ['Horror Hunger', 'Plate Piercer', 'RARE', { amount: 2, currency: 'div' }]]);
+  assert.deepEqual(all[0].mods.map((m) => m.kind), ['rune', 'rune', ...Array(7).fill('explicit')]);
+  // The page's own marks win over guessing, and rings have no runes to guess.
+  const marked = c.parseCopiedItem(c.fromPage(helmet, new Map([['+23 to maximum Mana', 'rune'], ['+48 to maximum Life', 'explicit']]))[0]);
+  assert.deepEqual(marked.mods.filter((m) => m.kind !== 'explicit').map((m) => m.text), ['13% reduced Attribute Requirements', '28% increased Energy Shield', '+23 to maximum Mana']);
+  const ring = c.parseCopiedItem(c.fromPage('Agony KnotRuby Ring\nRing\nItem Level: 80\n+25% to Fire Resistance\n+30% to Fire Resistance\nAsking Price: 1,250×exalted')[0]);
+  assert.deepEqual([ring.mods.map((m) => m.kind), ring.price], [['explicit', 'explicit'], { amount: 1250, currency: 'ex' }]);
+  // Name and base on their own lines, a magic item, and text that is not a listing or is already in the game's form.
+  assert.deepEqual(c.fromPage(helmet.replace('Brow', 'Brow\n')).map((t) => t.split('\n').slice(2, 4)), [['Brood Brow', 'Kamasan Tiara']].map(([a, b]) => [a, b]));
+  const magic = c.parseCopiedItem(c.fromPage('Healthy Ruby Ring of Ice\nRing\nItem Level: 80\n+30 to maximum Life')[0]);
+  assert.deepEqual([magic.rarity, magic.name, magic.price ?? null], ['MAGIC', 'Healthy Ruby Ring of Ice', null]);
+  assert.deepEqual([c.fromPage('hello\nRuby Ring'), c.fromPage(c.fromPage(helmet)[0])], [[], []]);
+});
+test('old pasted listings are read again, and pasted items find their slot', () => {
+  const old = { id: 1, slot: 'Helmet', raw: helmet, price: { amount: 3, currency: 'div' }, item: {} }, now = c.reread(old);
+  assert.deepEqual([now.item.name, now.price.amount, c.reread(now)], ['Brood Brow', 3, now]);
+  const slots = ['Weapon 1', 'Weapon 2', 'Helmet', 'Ring 1', 'Ring 2', 'Flask 1', 'Flask 2'], at = (item, open) => c.slotFor({ name: '', base: '', ...item }, open, slots);
+  assert.deepEqual([at({ base: 'Kamasan Tiara' }, 'Weapon 1'), at({ base: 'Ruby Ring' }, 'Ring 2'), at({ base: 'Ruby Ring' }, 'Helmet'), at({ base: 'Plate Piercer' }, 'Weapon 2'), at({ name: 'Healthy Ruby Ring of Ice' }, 'Helmet'), at({ base: 'Ultimate Mana Flask' }, 'Helmet'), at({ base: 'What' }, 'Ring 2')], ['Helmet', 'Ring 2', 'Ring 1', 'Weapon 2', 'Ring 1', 'Flask 2', 'Ring 2']);
+  assert.ok(Number.isNaN(c.toDiv({ amount: null, currency: 'div' }, {})));
+});
+test('every base is found in trade page text, with its class on the next line', () => {
+  const classOf = { 'Body Armour': 'Body Armour', 'Weapon 1': 'Quarterstaff', 'Weapon 2': 'Shield' }, wrong = [];
+  for (const [base, slot] of Object.entries(baseSlot)) {
+    const got = c.fromPage(`Agony Knot${base}\n${classOf[slot] || slot}\nItem Level: 80\n+30 to maximum Life\nAsking Price: 2×divine`).map(c.parseCopiedItem);
+    if (got.length !== 1 || got[0].name !== 'Agony Knot' || got[0].base !== base || got[0].mods.length !== 1 || got[0].price?.amount !== 2) wrong.push(base);
+  }
+  assert.deepEqual(wrong, []);
+});
+test('a stat that names a base does not start a new listing', () => {
+  const ring = 'Agony KnotRuby Ring\nRing\nItem Level: 80\n+30 to maximum Life\nCan roll Ring Modifiers\nCorrupted\n~b/o 1 divine\nAsking Price: 1×divine';
+  assert.deepEqual(c.fromPage(`${ring}\n${helmet}\n${ring}`).map((t) => c.parseCopiedItem(t).name), ['Agony Knot', 'Brood Brow', 'Agony Knot']);
 });

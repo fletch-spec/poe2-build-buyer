@@ -23,7 +23,7 @@ The installer is not signed, so Windows warns about an unknown publisher the fir
 
 1. **Characters**: click your character in the top bar to switch, rename or remove one, or load a Path of Building code. Each character keeps its own build, guide, budget and listings.
 2. **Guides**: click the guide in the top bar. **Browse guides** opens Mobalytics in your browser. Download a guide's build file there, and the app adds every stage from it. You can also drop a build file on the app, or paste a Path of Building code, where each gear set becomes a stage. All your characters can use the same guides.
-3. **Gear**: pick a slot, press **Search trade site**, then paste copied items under **Compare listings** with their prices.
+3. **Gear**: pick a slot, press **Search trade site**, then drag over a listing from its name down to its price, copy it, and paste it anywhere on the Gear tab. It is added with its price, in the slot it belongs to.
 4. **Buy list**: shows the best set of listings within the budget.
 
 Listings and **Keep what I have** ticks are remembered for each stage. Loading a newer code for a character clears its ticks, since the gear may have changed.

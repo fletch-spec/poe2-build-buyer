@@ -72,3 +72,13 @@ test('the planner can go by any gain, and keeps the best few sets', async () => 
   assert.deepEqual(p.sets.map((s) => [s.gain, s.cost, ids(s)]), [[4, 5, [2, 3]], [3, 5, [1]], [2, 1, [2]]]);
   assert.deepEqual([ids(p), p.complete, p.check.breaks], [[2, 3], true, []]);
 });
+
+test('a set that lowers a resistance is only offered when asked for', async () => {
+  const build = c.parseBuild(await c.decodePob(samplePob)), rows = c.assign(build, c.targetsFrom(guide.variants['Oro Sacrifice Budget']));
+  const bare = c.parseCopiedItem('Rarity: Rare\nX\nRuby Ring\n--------\n+1 to maximum Life'), what = (s) => c.check(build, { [s]: bare });
+  const slot = Object.keys(build.slots).find((s) => rows.some((r) => r.slot === s) && what(s).breaks.length && !what(s).unmet.length);
+  const cands = [{ id: 1, slot, item: bare, price: { amount: 1, currency: 'div' } }], o = { gainOf: () => 1 };
+  assert.equal(c.plan(build, rows, cands, 5, {}, o).picks.length, 0);
+  const p = c.plan(build, rows, cands, 5, {}, { ...o, lax: true });
+  assert.ok(p.picks.length === 1 && p.check.breaks.length);
+});

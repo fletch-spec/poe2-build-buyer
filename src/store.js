@@ -12,7 +12,7 @@ const unique = (name, taken) => { let out = name; for (let n = 2; taken.includes
 
 const character = (c = {}) => ({
   id: newId(), name: '', is: '', pob: '', guide: '', ...c,
-  money: { div: 100, ex: 0, chaos: 0, ...c.money }, reserve: c.reserve ?? 6,
+  money: { div: 100, ex: 0, chaos: 0, ...c.money }, reserve: c.reserve ?? 0,
   stages: { ...c.stages }, // guide id -> the stage last open
   spots: { ...c.spots }, // "guide id/stage" -> listings, ticks and price limits
   weights: Object.fromEntries(Object.entries(isObj(c.weights) ? c.weights : {}).filter(([, w]) => w >= 0 && Number.isFinite(w))), // stat id -> how much it matters, 1 when missing
@@ -20,7 +20,7 @@ const character = (c = {}) => ({
 
 /** The saved state, with shortcuts to whatever is open now. The shortcuts are not enumerable, so they are never saved. */
 export function openStore(text, oldText) {
-  const S = { chars: [], char: '', guides: [], rates: { ex: 300, chaos: 0 }, boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null, engine: true, goal: 'guide' };
+  const S = { chars: [], char: '', guides: [], rates: { ex: 300, chaos: 0 }, boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null, engine: true, goal: 'guide', noHold: false };
   const saved = read(text), old = saved ? null : read(oldText);
   for (const from of [saved, old]) for (const k in S) if (from?.[k] != null && Array.isArray(from[k]) === Array.isArray(S[k])) S[k] = from[k];
   if (old) {
@@ -37,6 +37,8 @@ export function openStore(text, oldText) {
   if (!['gear', 'plan'].includes(S.tab)) S.tab = 'gear';
   if (!['guide', 'dps', 'ehp'].includes(S.goal)) S.goal = 'guide';
   S.engine = S.engine !== false;
+  // Up to 0.3.0-beta.7 every character started with 6 div held back. That is now 0, once, for those who never changed it.
+  if (!S.noHold) { for (const c of S.chars) if (c.reserve === 6) c.reserve = 0; S.noHold = true; }
 
   const on = (name, get, set) => Object.defineProperty(S, name, { get, set });
   on('me', () => S.chars.find((c) => c.id === S.char) || S.chars[0]);

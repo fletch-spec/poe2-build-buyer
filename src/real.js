@@ -2,7 +2,7 @@
 // No DOM here. Tested in test/real.test.js
 
 /** The text of a listing. Ones saved before the text was kept are put together again from what was read. */
-export const rawOf = ({ raw, item }) => raw || [`Rarity: ${item.rarity}`, item.name, item.base, '--------', ...item.mods.map((m) => m.text + (m.kind === 'explicit' ? '' : ` (${m.kind})`))].filter(Boolean).join('\n');
+export const rawOf = ({ raw, item }) => raw?.replace(/\n-+\nNote:.*$/m, '') || [`Rarity: ${item.rarity}`, item.name, item.base, '--------', ...item.mods.map((m) => m.text + (m.kind === 'explicit' ? '' : ` (${m.kind})`))].filter(Boolean).join('\n');
 
 /** Path of Building names a jewel's slot after its place on the passive tree. Slots it does not have give ''. */
 export const engineSlot = (build, slot) => (/^Jewel/.test(slot) ? (build.sockets?.[slot] ? `Jewel ${build.sockets[slot]}` : '') : / \(extra|Set 3$/.test(slot) ? '' : slot);
