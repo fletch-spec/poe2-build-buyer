@@ -46,7 +46,7 @@ async function load() {
   build = b;
   if (b) S.me.is = labelOf(b);
   if (bad) toast(bad);
-  rows = build ? core.assign(build, core.targetsFrom(S.variants[S.variant] || [])) : [];
+  rows = build ? core.weigh(core.assign(build, core.targetsFrom(S.variants[S.variant] || [])), S.weights) : [];
   if (!rows.some((r) => r.slot === S.slot)) S.slot = biggest()?.slot || rows[0]?.slot || '';
   search = {};
 }
@@ -242,10 +242,22 @@ ${extra.length ? `<div class="more">${extra.map((x) => slotView(x.slot, x, x ===
 <p class="key"><span class="held"></span>Keep <span class="todo"></span>Upgrade <span class="listed">2</span>Listings added</p></div><div class="detail">${detailView(r)}</div></div>`;
 }
 const wants = (t) => t.name || t.type || `${/^(Gloves|Boots)$/.test(t.group) ? '' : 'a '}${/Flask/.test(t.group) ? 'magic' : 'rare'} ${/^Weapon/.test(t.group) ? (t.group === 'Weapon 1' ? 'weapon' : 'off-hand') : t.group.toLowerCase()}`;
-const searchOf = (r) => (search[r.slot] ??= { stats: r.target.stats.map((s) => ({ ...s, on: true })), ...startAt(r.target) });
+const searchOf = (r) => (search[r.slot] ??= (() => { const stats = r.target.stats.map((s) => ({ ...s, on: s.w !== 0 })); return { stats, ...startAt(r.target.copied, stats.filter((s) => s.on).length) }; })());
+const LEVELS = [[2, 'High'], [1, 'Normal'], [0.5, 'Low'], [0, 'Ignore']];
+/** A stat matters the same in every slot. One that is ignored is left out of searches too. */
+function reweigh(ids) {
+  rows = core.weigh(rows, S.weights);
+  for (const s of Object.values(search)) for (const x of s.stats) if (ids.includes(x.id) && x.on !== (S.weights[x.id] !== 0)) {
+    const all = s.need >= s.stats.filter((y) => y.on).length;
+    x.on = !x.on;
+    const on = s.stats.filter((y) => y.on).length;
+    s.need = all ? on : Math.max(1, Math.min(s.need, on));
+  }
+}
 /** A copied build asks for one exact item, so its searches start looser than a guide's own minimums. */
-const startAt = ({ copied, stats: { length: n } }) => (copied ? { loosen: 0.8, need: n > 4 ? n - 2 : n > 2 ? n - 1 : n } : { loosen: 1, need: n });
+const startAt = (copied, n) => (copied ? { loosen: 0.8, need: n > 4 ? n - 2 : n > 2 ? n - 1 : n } : { loosen: 1, need: n });
 
+const weightView = (x, i) => { const w = S.weights[x.id] ?? 1; return `<select data-weight="${i}" class="${w === 1 ? 'even' : ''}" aria-label="Importance of ${esc(x.label)}">${LEVELS.map(([v, t]) => `<option value="${v}" ${v === w ? 'selected' : ''}>${t}</option>`).join('')}</select>`; };
 function detailView(r) {
   const s = searchOf(r), on = s.stats.filter((x) => x.on).length, why = usedIn(r.item).filter((v) => v !== S.variant);
   const cands = S.cands.filter((c) => c.slot === r.slot);
@@ -254,10 +266,10 @@ function detailView(r) {
 ${why.length && r.score < 1 ? `<p class="ok">This item is the target in ${esc(why.join(' and '))}, so replacing it would be a step back.</p>` : ''}
 ${r.target.guessed ? '<p class="warn">Slot guessed from the guide\'s order. This unique is not in the item data yet.</p>' : ''}</div>
 <label class="row"><input type="checkbox" id="keep" ${kept(r) ? 'checked' : ''}> Keep what I have</label></div>
-${r.target.stats.length ? `<div class="scroll"><table><thead><tr><th>Search</th><th>Stat</th><th class="r">Guide minimum</th><th class="r">Worn</th></tr></thead><tbody>${s.stats.map((x, i) => {
+${r.target.stats.length ? `<div class="scroll"><table><thead><tr><th>Search</th><th>Stat</th>${r.target.name ? '' : '<th>Importance</th>'}<th class="r">Guide minimum</th><th class="r">Worn</th></tr></thead><tbody>${s.stats.map((x, i) => {
     const v = core.valueOf(r.eff, x.id), good = x.min == null ? !!v : v >= x.min;
-    return `<tr><td><input type="checkbox" data-on="${i}" ${x.on ? 'checked' : ''} aria-label="Include ${esc(x.label)}"></td><td>${esc(x.label.replace(/#/g, 'X'))}</td><td class="r">${x.min == null ? 'any' : `<input type="number" step="any" data-min="${i}" value="${x.min}" aria-label="Minimum ${esc(x.label)}">`}</td><td class="r ${good ? 'ok' : 'bad'}">${fmt(v)}</td></tr>`;
-  }).join('')}</tbody></table></div>` : ''}
+    return `<tr><td><input type="checkbox" data-on="${i}" ${x.on ? 'checked' : ''} aria-label="Include ${esc(x.label)}"></td><td>${esc(x.label.replace(/#/g, 'X'))}</td>${r.target.name ? '' : `<td>${weightView(x, i)}</td>`}<td class="r">${x.min == null ? 'any' : `<input type="number" step="any" data-min="${i}" value="${x.min}" aria-label="Minimum ${esc(x.label)}">`}</td><td class="r ${good ? 'ok' : 'bad'}">${fmt(v)}</td></tr>`;
+  }).join('')}</tbody></table></div>${r.target.name ? '' : `<p class="dim">Importance sets how much a stat counts, for this character in every slot.${Object.keys(S.weights).length ? ' <button class="link" data-act="evenly">Set all to Normal</button>' : ''}</p>`}` : ''}
 <div class="panel"><div class="row"><label>Most to pay (div) <input type="number" min="0" step="any" id="cap" value="${capFor(r.slot)}"></label>
 ${r.target.stats.length > 1 ? `<label>Match <select id="need">${Array.from({ length: on }, (_, i) => on - i).map((n) => `<option value="${n}" ${n === Math.min(s.need, on) ? 'selected' : ''}>${n === on ? `all ${on}` : `any ${n} of ${on}`}</option>`).join('')}</select></label>
 <label>Minimums at <input type="range" id="loosen" min="0.5" max="1" step="0.05" value="${s.loosen}"><output class="num">${pct(s.loosen)}</output></label>` : ''}</div>
@@ -297,7 +309,7 @@ function planView() {
 <p>${effect(p.check)}</p>${p.complete ? '' : '<p class="warn">There were too many combinations to try them all, so a better set may exist. Remove weak listings.</p>'}`
     : `<div class="empty"><h2>${S.cands.length ? 'No listing fits yet' : 'No listings yet'}</h2><p>${S.cands.length ? 'Each one is over budget, no better than what is worn, or breaks a resistance or attribute.' : 'Search a slot, then paste a few listings back in.'}</p></div>`}
 ${todo.length ? `<div><h2>Slots with no listings</h2><div class="scroll"><table><thead><tr><th>Slot</th><th>Guide wants</th><th class="r">Match now</th><th class="r">Most to pay</th></tr></thead><tbody>${todo.map((r) => `<tr><td><button class="link" data-slot="${esc(r.slot)}">${esc(r.slot)}</button></td><td>${esc(wants(r.target))}</td><td class="r">${pct(r.score)}</td><td class="r">${capFor(r.slot)} div</td></tr>`).join('')}</tbody></table></div></div>` : ''}
-<p class="dim">Match counts how many guide stats an item meets. It does not calculate damage. Percentage bonuses, runes you would add and set effects are not simulated. Not affiliated with or endorsed by Grinding Gear Games.</p></div>`;
+<p class="dim">Match counts how many guide stats an item meets, by the importance you set. It does not calculate damage. Percentage bonuses, runes you would add and set effects are not simulated. Not affiliated with or endorsed by Grinding Gear Games.</p></div>`;
 }
 
 /* ---------- trade pane ---------- */
@@ -493,6 +505,7 @@ const acts = {
     try { await window.desktop.feedbackWrite(text); } catch { return toast('The file could not be saved. Close it if it is open, then export again.'); }
     toast('Saved to build-buyer-feedback.json in Downloads');
   },
+  evenly() { const ids = Object.keys(S.weights); S.weights = {}; reweigh(ids); render(); toast('Every stat counts the same again'); },
   noshot() { shot = null; found = null; render(); },
   async read() {
     found = {};
@@ -530,6 +543,7 @@ document.addEventListener('change', async (e) => {
   else if (t.id === 'cap') S.caps[row().slot] = n;
   else if (d.price) S.cands.find((c) => c.id === +d.price).price.amount = n;
   else if (d.on) { const s = searchOf(row()); s.stats[d.on].on = t.checked; s.need = s.stats.filter((x) => x.on).length; }
+  else if (d.weight) { const { id } = row().target.stats[d.weight]; store.setWeight(S, id, +t.value); reweigh([id]); }
   else if (d.min) searchOf(row()).stats[d.min].min = +t.value || 0;
   else if (t.id === 'need') searchOf(row()).need = +t.value;
   else if (t.id === 'loosen') searchOf(row()).loosen = +t.value;

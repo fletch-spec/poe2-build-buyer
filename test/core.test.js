@@ -152,3 +152,25 @@ test('guide page headings become short names', () => {
   assert.equal(c.guideTitle('PoE 2 [1.0] WHIRLING Trinity Martial Artist Monk Build - League Starter to Endgame'), 'WHIRLING Trinity Martial Artist Monk Build');
   assert.equal(c.guideTitle(''), '');
 });
+test('a stat counts as much as the player says', () => {
+  const rows = rowsFor('Oro Sacrifice Budget'), boots = rows.find((r) => r.slot === 'Boots'), [first, ...rest] = boots.target.stats;
+  const at = (w) => c.weigh(rows, w).find((r) => r.slot === 'Boots');
+  const part = (s) => { const v = c.valueOf(boots.eff, s.id); return s.min == null ? +!!v : Math.max(0, Math.min(1, v / s.min)); };
+  const share = (l) => l.reduce((a, [w, s]) => a + w * part(s), 0) / l.reduce((a, [w]) => a + w, 0);
+  assert.deepEqual(c.weigh(rows, {}).map((r) => [r.slot, r.score]), rows.map((r) => [r.slot, r.score]));
+  assert.ok(Math.abs(at({ [first.id]: 2 }).score - share([[2, first], ...rest.map((s) => [1, s])])) < 1e-9);
+  assert.ok(Math.abs(at({ [first.id]: 0 }).score - share(rest.map((s) => [1, s]))) < 1e-9);
+  assert.equal(at(Object.fromEntries(boots.target.stats.map((s) => [s.id, 0]))).score, 1); // nothing left to want
+  const named = rows.find((r) => r.target.name);
+  assert.equal(c.weigh([named], { x: 0 })[0], named);
+  assert.equal(boots.target.stats[0].w, undefined); // the guide itself is not changed
+});
+test('the plan follows what matters most', () => {
+  const rows = rowsFor('Oro Sacrifice Budget');
+  const boots = rows.find((r) => r.slot === 'Boots'), item = (stats) => ({ rarity: 'RARE', name: 'x', stats, totals: build.slots.Boots.totals });
+  const key = (id) => (id.startsWith('pseudo') ? id : id.split('stat_')[1]);
+  const [a, b] = boots.target.stats.filter((s) => s.min > 0), all = Object.fromEntries(boots.target.stats.map((s) => [key(s.id), s.min || 1]));
+  const cand = [a, b].map((s, i) => ({ id: i, slot: 'Boots', item: item({ ...all, [key(s.id)]: 0 }), price: { amount: 1, currency: 'div' } })); // each lacks one stat
+  const picks = (w) => c.plan(build, c.weigh(rows, w), cand, 5, {}).picks.map((p) => p.c.id);
+  assert.deepEqual([picks({ [a.id]: 2 }), picks({ [b.id]: 2 })], [[1], [0]]);
+});

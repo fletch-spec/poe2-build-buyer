@@ -37,6 +37,7 @@ The installed app checks this project's GitHub releases once each time it starts
 ## Limits
 
 - "Guide match" is the share of the guide's stat minimums an item meets. It is not a damage calculation.
+- Every stat counts the same until you change its Importance (High counts double, Low counts half, Ignore leaves it out). Each character has its own settings, and they apply to that stat in every slot. A target that is a specific unique is not affected.
 - Resistance, attribute and life changes come from flat mods only.
 - The app makes no requests to poe.ninja, Mobalytics or the trade API. Guides open in your own browser, and the app reads only what you download or copy there. For 15 minutes after you open the Guides menu, it looks in Downloads for `.zip` and `.build` files no older than that. Trade pages open in a pane inside the app, which it never reads. It only notes whether the trade site accepted a search, and how close you are to its search limit, so it can hold the next search until the site is ready. It only hides the parts around the results, and **Full page** brings them back.
 - Item pictures load from the game's image server. Items missing from the Exiled Exchange 2 data show as text.

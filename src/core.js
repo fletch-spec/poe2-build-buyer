@@ -255,9 +255,17 @@ export function score(item, target) {
   if (!item) return 0;
   if (target.name) return item.name === target.name ? 1 : 0;
   if (target.group === 'Charm' && target.type && !isType(item, target)) return 0;
-  if (!target.stats.length) return target.copied && target.type ? +isType(item, target) : 1;
-  return target.stats.reduce((a, s) => a + statScore(item, s), 0) / target.stats.length;
+  const total = target.stats.reduce((a, s) => a + (s.w ?? 1), 0);
+  if (!total) return target.copied && target.type ? +isType(item, target) : 1;
+  return target.stats.reduce((a, s) => a + (s.w ?? 1) * statScore(item, s), 0) / total;
 }
+const rowScore = ({ item, eff, target }) => score(target.name && item?.name === target.name ? item : eff, target);
+/** Score rows by how much each stat matters to the player: { stat id: weight }, 1 when not set. Slots are paired before this, so they never move. */
+export const weigh = (rows, weights) => rows.map((r) => {
+  if (r.target.name) return r; // a unique is either the right one or not
+  const target = { ...r.target, stats: r.target.stats.map((s) => ({ ...s, w: weights[s.id] ?? 1 })) };
+  return { ...r, target, score: rowScore({ ...r, target }) };
+});
 
 const isType = (item, t) => !!item && !!t.type && (item.base === t.type || item.name.includes(t.type));
 export const isMirror = (it) => it?.name === "Kalandra's Touch";
@@ -400,7 +408,7 @@ export function assign(build, targets) {
     const slot = r.slot || `${r.t.group} (extra ${extra++})`;
     const item = build.slots[slot];
     const eff = effective(build.slots, slot);
-    return { slot, target: r.t, item, eff, score: score(r.t.name && item?.name === r.t.name ? item : eff, r.t), mirrored: isMirror(item) };
+    return { slot, target: r.t, item, eff, score: rowScore({ item, eff, target: r.t }), mirrored: isMirror(item) };
   });
 }
 

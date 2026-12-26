@@ -75,3 +75,11 @@ test('stages copied from one page collect in one guide', () => {
   st.addStage(S, [6], {}); st.addStage(S, [7], {}); // nothing known about the page
   assert.deepEqual([S.guides.length, S.guideName, Object.keys(S.variants)], [3, 'My guide', ['Stage 1', 'Stage 2']]);
 });
+test('stat importance belongs to a character and is saved', () => {
+  const S = st.openStore(null, JSON.stringify(old));
+  st.setWeight(S, 'explicit.stat_1', 2); st.setWeight(S, 'explicit.stat_2', 0); st.setWeight(S, 'explicit.stat_3', 0.5); st.setWeight(S, 'explicit.stat_3', 1);
+  assert.deepEqual(again(S).weights, { 'explicit.stat_1': 2, 'explicit.stat_2': 0 });
+  st.addChar(S);
+  assert.deepEqual(S.weights, {});
+  for (const weights of [null, 'x', [], { a: 'high', b: -1, c: null }]) assert.deepEqual(st.openStore(JSON.stringify({ chars: [{ weights }] }), null).weights, {}, JSON.stringify(weights));
+});
