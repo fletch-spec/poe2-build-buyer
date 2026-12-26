@@ -22,7 +22,7 @@ app.whenReady().then(() => {
     { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
   ]));
   const win = new BrowserWindow({
-    width: 1240, height: 840, minWidth: 760, minHeight: 560, backgroundColor: '#14171a', title: 'Build Buyer',
+    width: 1240, height: 840, minWidth: 760, minHeight: 560, backgroundColor: '#080706', title: 'Build Buyer',
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });

@@ -106,16 +106,25 @@ function crop(b) {
 }
 
 /* ---------- gear ---------- */
+// Grid areas (row / column / row end / column end) matching the game's inventory screen.
+const PLACE = {
+  'Weapon 1': '1/1/4/2', Helmet: '1/3/2/4', 'Weapon 2': '1/5/4/6', 'Body Armour': '2/3/4/4', Amulet: '2/4/3/5', 'Ring 1': '3/2/4/3', 'Ring 2': '3/4/4/5',
+  Gloves: '4/1/5/3', Belt: '4/3/5/4', Boots: '4/4/5/6', 'Flask 1': '5/1/6/2', 'Charm 1': '5/2/6/3', 'Charm 2': '5/3/6/4', 'Charm 3': '5/4/6/5', 'Flask 2': '5/5/6/6',
+};
+function slotView(x, current) {
+  const n = S.cands.filter((c) => c.slot === x.slot).length, full = x.score >= 0.999, held = kept(x);
+  return `<button class="slot ${held ? 'held' : 'todo'}" data-slot="${esc(x.slot)}" aria-current="${current}" title="${esc(x.item?.name || 'Empty')}" style="grid-area:${PLACE[x.slot] || 'auto'}"><small>${esc(x.slot)}</small>
+<span class="name ${esc(x.item?.rarity || 'dim')}">${esc(x.item?.name || 'Empty')}</span><small class="${full ? 'ok' : ''}">${held && !full ? 'keeping' : pct(x.score)}${n ? `, ${n} listed` : ''}</small><span class="bar ${full ? 'full' : ''}"><i style="width:${pct(x.score)}"></i></span></button>`;
+}
 function gearView() {
   if (!build || !rows.length) return '<div class="empty"><h2>Load a build and a guide first</h2><button class="main" data-tab="setup">Open setup</button></div>';
-  const r = rows.find((x) => x.slot === S.slot) || rows[0];
-  return `<div class="gear"><div class="slots">${rows.map((x) => {
-    const k = kept(x), n = S.cands.filter((c) => c.slot === x.slot).length;
-    return `<button class="slot" data-slot="${esc(x.slot)}" aria-current="${x === r}"><small>${esc(x.slot)}${n ? ` · ${n} listed` : ''}</small><small class="${x.score >= 0.999 ? 'ok' : ''}">${k && x.score < 0.999 ? 'keeping' : pct(x.score)}</small>
-<span class="name ${esc(x.item?.rarity || 'dim')}">${esc(x.item?.name || 'Empty')}</span><span class="bar ${x.score >= 0.999 ? 'full' : ''}"><i style="width:${pct(x.score)}"></i></span></button>`;
-  }).join('')}</div><div class="detail">${detailView(r)}</div></div>`;
+  const r = rows.find((x) => x.slot === S.slot) || rows[0], extra = rows.filter((x) => !PLACE[x.slot]).sort((a, b) => a.slot.localeCompare(b.slot, 'en', { numeric: true }));
+  return `<div class="gear"><div class="slots"><div class="doll">${Object.keys(PLACE).map((p) => {
+    const x = rows.find((y) => y.slot === p), it = build.slots[p];
+    return x ? slotView(x, x === r) : `<div class="slot none" style="grid-area:${PLACE[p]}"><small>${p}</small><span class="name ${esc(it?.rarity || 'dim')}">${esc(it?.name || 'Empty')}</span><small>not in guide</small></div>`;
+  }).join('')}</div>${extra.length ? `<div class="more">${extra.map((x) => slotView(x, x === r)).join('')}</div>` : ''}</div><div class="detail">${detailView(r)}</div></div>`;
 }
-const wants = (t) => t.name || t.type || `a ${/Flask/.test(t.group) ? 'magic' : 'rare'} ${/^Weapon/.test(t.group) ? (t.group === 'Weapon 1' ? 'weapon' : 'off-hand') : t.group.toLowerCase()}`;
+const wants = (t) => t.name || t.type || `${/^(Gloves|Boots)$/.test(t.group) ? '' : 'a '}${/Flask/.test(t.group) ? 'magic' : 'rare'} ${/^Weapon/.test(t.group) ? (t.group === 'Weapon 1' ? 'weapon' : 'off-hand') : t.group.toLowerCase()}`;
 const searchOf = (r) => (search[r.slot] ??= { stats: r.target.stats.map((s) => ({ ...s, on: true })), loosen: 1, need: r.target.stats.length });
 
 function detailView(r) {
