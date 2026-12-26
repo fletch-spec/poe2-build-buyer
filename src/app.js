@@ -65,6 +65,9 @@ function render() {
   save();
 }
 
+const BUILDS = 'https://mobalytics.gg/poe-2/builds';
+const buildsLink = `<a href="${BUILDS}" target="_blank">${BUILDS.slice(8)}</a> <button class="link" data-act="copylink">Copy link</button>`;
+
 /* ---------- dropdowns ---------- */
 const POPS = {
   build: () => `<h2>${build || S.chars.length > 1 ? 'Characters' : 'Your build'}</h2>
@@ -84,6 +87,7 @@ ${names.length ? `<div class="row"><label>Stage <select id="variant">${names.map
 ${g?.url ? `<div class="row"><button data-act="openguide">Open its page</button><button data-act="stage" title="For the guide's own search minimums: open a stage on its page, press Ctrl+A, then Ctrl+C, then press this.">Add copied stage</button></div>` : ''}
 <h3>Add a guide</h3><p>Download a guide's build file from Mobalytics. The app finds it in your Downloads folder and adds every stage. You can also drop the file on the app.</p>
 <div class="row"><button class="main" data-act="browse">Browse guides</button><button data-act="choose">Choose a file</button><input type="file" id="file" accept=".zip,.build" hidden></div>
+<p class="links">For another browser: ${buildsLink}</p>
 <h3>Or paste a code</h3>
 <textarea id="guidecode" aria-label="Guide's Path of Building code" placeholder="Paste a Path of Building code here" spellcheck="false"></textarea>
 <div class="row"><button data-act="guide">Add from code</button></div>`;
@@ -280,7 +284,7 @@ const effect = (k) => {
 function startView() {
   const step = (name, title, text, done) => `<li class="${done ? 'done' : ''}"><div><h3>${title}</h3><p class="dim">${esc(done || text)}</p></div><button class="${done ? '' : 'main'}" data-pop="${name}">${done ? 'Change' : 'Load'}</button></li>`;
   return `<div class="empty"><h2>Load your build and a guide</h2><ol class="start">${step('build', 'Your build', 'What you wear now, from a Path of Building code.', build && store.charName(S.me))}
-${step('guide', 'A guide', S.guide ? `${S.guideName} has no stages yet.` : 'What you are working towards, from a Mobalytics build file or a Path of Building code.', S.variant && S.guideName)}</ol></div>`;
+${step('guide', 'A guide', S.guide ? `${S.guideName} has no stages yet.` : 'What you are working towards, from a Mobalytics build file or a Path of Building code.', S.variant && S.guideName)}</ol>${S.variant ? '' : `<p class="links">Find a guide: ${buildsLink}</p>`}</div>`;
 }
 
 /* ---------- plan ---------- */
@@ -415,7 +419,8 @@ const acts = {
     toast(!isNew ? `You already have this guide, as ${S.guideName}.` : n === 1 ? 'Guide added. That code holds one gear set, so there is one stage.' : `Guide added with ${n} stages. Pick one from the list.`);
   },
   openguide() { window.open(S.guide.url); },
-  browse() { window.open('https://mobalytics.gg/poe-2/builds'); },
+  browse() { window.open(BUILDS); },
+  copylink: () => navigator.clipboard.writeText(BUILDS).then(() => toast('Link copied'), () => toast('The link could not be copied.')),
   choose() { $('#file').click(); },
   async stage() {
     const c = await window.desktop.copied().catch(() => null);
