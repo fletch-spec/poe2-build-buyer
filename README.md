@@ -11,11 +11,13 @@ Needs Node.js 22 or newer. On Windows, double-click `start.bat`. Anywhere else:
 
 The first run downloads Electron.
 
-## Make the installer
+## Make a release
 
-    npm run dist
+1. Raise `version` in `package.json`. It needs three numbers, such as `0.2.1`.
+2. Run `npm run dist`.
+3. Make a GitHub release tagged `v` plus that version, and attach three files from `dist`: the `.exe`, its `.blockmap` and `latest.yml`. The app cannot find an update without `latest.yml`.
 
-This writes `dist/Build-Buyer-Setup-<version>.exe`. Raise `version` in `package.json` first, so feedback notes say which release they came from. The installer is not signed, so Windows warns about an unknown publisher.
+The installer is not signed, so Windows warns about an unknown publisher the first time.
 
 ## Use
 
@@ -24,6 +26,10 @@ This writes `dist/Build-Buyer-Setup-<version>.exe`. Raise `version` in `package.
 3. **Buy list**: shows the best set of listings within the budget.
 
 **Give feedback** in the title bar opens a note form. Hold Ctrl and right-click anything to attach it to the note. Notes collect in a list, and **Export** adds the new ones to `build-buyer-feedback.json` in Downloads, one file to pass on. Nothing is sent for you.
+
+## Updates
+
+The installed app checks this project's GitHub releases once each time it starts, and downloads a newer version in the background. **Restart to update** then shows in the title bar. Closing the app installs it too. Versions before 0.2.0 need one last update by hand.
 
 ## Limits
 
@@ -42,5 +48,6 @@ This writes `dist/Build-Buyer-Setup-<version>.exe`. Raise `version` in `package.
 - `main.cjs`: the window and allowed links
 - `trade.cjs`: the trade pane. The sign-in is kept between runs, encrypted for your Windows account
 - `scripts/icons.mjs`: regenerates `src/icondata.js`, the list of picture addresses
+- `updater.cjs`: finds and installs new releases
 - `ocr.cjs`: reads numbers from screenshots
 - `npm test`: runs the core tests. `test/sample-build.js` holds a friend's build, shared with their permission. It never ships with the app

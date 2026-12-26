@@ -1,12 +1,12 @@
 {
   "name": "poe2-build-buyer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Compare a PoE2 build with a guide and plan purchases within a budget",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
     "test": "node --test test/core.test.js",
-    "dist": "electron-builder --win nsis --x64"
+    "dist": "electron-builder --win nsis --x64 --publish never"
   },
   "license": "UNLICENSED",
   "devDependencies": {
@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
+    "electron-updater": "^6.8.11",
     "tesseract.js": "^7.0.0"
   },
   "type": "module",
@@ -44,6 +45,10 @@
       "perMachine": false,
       "artifactName": "Build-Buyer-Setup-${version}.${ext}"
     },
-    "publish": null
+    "publish": {
+      "provider": "github",
+      "owner": "fletch-spec",
+      "repo": "poe2-build-buyer"
+    }
   }
 }

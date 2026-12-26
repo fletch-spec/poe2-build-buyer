@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { readNumber } = require('./ocr.cjs');
 const trade = require('./trade.cjs');
+const updater = require('./updater.cjs');
 
 // Links that may open in the normal browser.
 const ALLOWED = new Set(['pathofexile2.com', 'www.pathofexile2.com', 'www.pathofexile.com', 'pathofexile.com', 'mobalytics.gg', 'poe.ninja']);
@@ -53,6 +54,7 @@ app.whenReady().then(() => {
   win.webContents.setWindowOpenHandler(({ url }) => { open(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   trade.attach(win, open);
+  updater.attach(win);
   win.loadFile(path.join(__dirname, 'index.html'));
 });
 app.on('window-all-closed', () => app.quit());

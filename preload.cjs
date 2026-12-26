@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('desktop', {
   feedbackRead: () => ipcRenderer.invoke('feedback-read'),
   feedbackWrite: (text) => ipcRenderer.invoke('feedback-write', text),
   rates: () => ipcRenderer.invoke('rates'),
+  onUpdate: (fn) => ipcRenderer.on('update-ready', (_e, version) => fn(version)),
+  updateNow: () => ipcRenderer.send('update-now'),
   version: () => ipcRenderer.invoke('version'),
   onTradeState: (fn) => ipcRenderer.on('trade-state', (_e, s) => fn(s)),
 });

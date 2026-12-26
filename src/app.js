@@ -21,6 +21,12 @@ if (S.tab === 'setup') S.tab = 'gear'; // setup was a tab once
 let saveFailed = false;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { if (!saveFailed) toast('Could not save. Changes will be lost when you close the app.'); saveFailed = true; } };
 
+window.desktop.onUpdate((version) => {
+  $('#update').hidden = false;
+  $('#update').title = `Version ${version} is ready. It also installs when you close the app.`;
+});
+$('#update').addEventListener('click', () => { $('#update').disabled = true; $('#update').textContent = 'Restarting'; window.desktop.updateNow(); });
+
 let build = null;
 let rows = [];
 let search = {};      // per slot search settings, this session only
