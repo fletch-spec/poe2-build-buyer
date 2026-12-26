@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as c from '../src/core.js';
+import { samplePob, guide } from '../src/sample.js';
+
+const build = c.parseBuild(await c.decodePob(samplePob));
+const rowsFor = (v) => c.assign(build, c.targetsFrom(guide.variants[v]));
+
+test('decodes the sample build', () => {
+  assert.equal(build.level, 93);
+  assert.equal(build.cls, 'Master at Arms');
+  assert.equal(build.slots['Weapon 1'].name, "Oro's Sacrifice");
+  assert.equal(build.slots['Jewel 1'].name, 'Against the Darkness');
+  assert.deepEqual(build.res.Cold, { total: 85, cap: 76 });
+  assert.equal(build.res.Chaos.cap, 75);
+});
+test('reads rolled values', () => {
+  const b = build.slots.Boots;
+  assert.deepEqual([b.totals.Fire, b.totals.Cold, b.totals.Lightning], [36, 40, 25]);
+  assert.equal(c.valueOf(build.slots.Gloves, 'explicit.stat_2557965901'), 8.8);
+  assert.equal(c.valueOf(build.slots.Amulet, 'explicit.stat_9187492'), 2);
+  assert.equal(c.valueOf(build.slots.Gloves, 'explicit.stat_3299347043'), 28); // rune life not counted
+});
+test('every guide stat has a readable name and every target a slot', () => {
+  for (const v in guide.variants) for (const r of rowsFor(v)) {
+    assert.ok(!/extra|Other/.test(r.slot), `${v} ${r.slot} ${r.target.name}`);
+    r.target.stats.forEach((s) => assert.ok(!/stat_/.test(s.label), s.id));
+  }
+  assert.equal(new Set(rowsFor('Uber Oro').map((r) => r.slot)).size, guide.variants['Uber Oro'].length);
+});
+test('trade search survives a round trip, with price cap and looser matching', async () => {
+  const row = rowsFor('Oro Sacrifice Budget').find((r) => r.slot === 'Amulet');
+  const q = c.buildSearch(row.target, { cap: 25, loosen: 0.8, need: 4 });
+  const [back] = await c.decodeTradeLinks(await c.tradeUrl(q, guide.league));
+  assert.equal(back.league, 'Conquerors of Wraeclast');
+  assert.deepEqual(back.query, q);
+  assert.equal(q.stats[0].type, 'count');
+  assert.equal(q.stats[0].filters[1].value.min, 80);
+  assert.equal(q.filters.trade_filters.filters.price.max, 25);
+});
+test("decodes one of the guide's own links", async () => {
+  const [l] = await c.decodeTradeLinks('<a href="https://pathofexile2.com/trade/search/poe2/Conquerors%20of%20Wraeclast/H4sIAAAAAAAA_1SOsQrCQBBEf0WmsckX3E9YWEqQ9dzAQryLu3tFOPbfJdqc3TzmDUyHOXkzpI66udSCBOPclB4rIyYUejESLlrPdrpSVlkkM6bv0JBuHb5vh0LliQmLrM56FHPMA_60-8BDVFLx_e9EK_JujIiI-AwAApFQqqYAAAA">');
+  assert.equal(l.query.name, "Oro's Sacrifice");
+});
+const listing = (mods, note = '20 divine') => `Item Class: Boots\nRarity: Rare\nTest Stride\nVeteran Sabatons\n--------\nArmour: 300 (augmented)\n--------\nRequires: Level 65, 80 Str\n--------\nItem Level: 80\n--------\n${mods.join('\n')}\n--------\nNote: ~b/o ${note}`;
+test('parses a copied listing', () => {
+  const it = c.parseCopiedItem(listing(['+20% to Fire Resistance (rune)', '{ Prefix Modifier "X" (Tier: 1) }', '+145(140-149) to maximum Life', '30% increased Movement Speed (fractured)', '+10% to all Elemental Resistances', 'Adds 10 to 20 Fire damage to Attacks']));
+  assert.equal(it.name, 'Test Stride');
+  assert.equal(it.totals.Life, 145);
+  assert.equal(it.totals.Fire, 30);
+  assert.equal(c.valueOf(it, 'pseudo.pseudo_total_elemental_resistance'), 30);
+  assert.equal(c.valueOf(it, 'explicit.stat_1573130764'), 15);
+  assert.equal(c.valueOf(it, 'explicit.stat_2250533757'), 30);
+  assert.deepEqual(it.price, { amount: 20, currency: 'div' });
+});
+test("a ring swap counts twice with Kalandra's Touch", () => {
+  const bare = c.parseCopiedItem('Item Class: Rings\nRarity: Rare\nA\nRuby Ring\n--------\n+10 to Strength');
+  assert.equal(c.check(build, { 'Ring 1': bare }).delta.Lightning, -76);
+});
+test('plan respects budget and refuses to break resistances', () => {
+  const rows = rowsFor('Oro Sacrifice Budget');
+  const good = c.parseCopiedItem(listing(['+140 to maximum Life', '+32% to Cold Resistance', '+30% to Chaos Resistance', '35% increased Movement Speed', '+170 to Stun Threshold']));
+  const strong = c.parseCopiedItem(listing(['+150 to maximum Life', '+40% to Fire Resistance', '+30% to Chaos Resistance', '35% increased Movement Speed', '+170 to Stun Threshold', '+150 to Armour']));
+  const cand = [{ id: 1, slot: 'Boots', item: good, price: { amount: 10, currency: 'div' } }, { id: 2, slot: 'Boots', item: strong, price: { amount: 10, currency: 'div' } }];
+  const p = c.plan(build, rows, cand, 50, { ex: 300 });
+  assert.deepEqual(p.picks.map((x) => x.c.id), [1]); // the stronger pair uncaps cold
+  assert.match(c.check(build, { Boots: strong }).breaks.join(), /Cold/);
+  assert.equal(c.plan(build, rows, cand, 5, { ex: 300 }).picks.length, 0);
+  assert.equal(c.toDiv({ amount: 600, currency: 'ex' }, { ex: 300 }), 2);
+  assert.ok(Number.isNaN(c.toDiv({ amount: 5, currency: 'chaos' }, { ex: 300 })));
+});

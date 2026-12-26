@@ -1,0 +1,374 @@
+// Pure logic: no DOM, no network. Tested in test/core.test.js
+import stat from './statdata.js';
+import { baseSlot, uniqueSlot } from './itemdata.js';
+
+export const RES = ['Fire', 'Cold', 'Lightning', 'Chaos'];
+export const ATTR = ['Strength', 'Dexterity', 'Intelligence'];
+const ELE = ['Fire', 'Cold', 'Lightning'];
+const P_ALL = 'pseudo.pseudo_total_all_elemental_resistances';
+const P_ELE = 'pseudo.pseudo_total_elemental_resistance';
+
+/* ---------- compression ---------- */
+const b64 = (s) => {
+  s = s.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+};
+const pipe = async (bytes, stream) =>
+  new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+
+export async function decodePob(text) {
+  text = text.trim();
+  if (text.startsWith('<')) return text;
+  const code = (text.match(/[A-Za-z0-9_\-+/=]{100,}/g) || []).sort((a, b) => b.length - a.length)[0];
+  if (!code) throw new Error('No Path of Building code found in that text. Paste the long code, not a link.');
+  let xml;
+  try {
+    xml = new TextDecoder().decode(await pipe(b64(code), new DecompressionStream('deflate')));
+  } catch {
+    throw new Error('That code is cut off or damaged. Copy it again and paste the whole thing.');
+  }
+  if (!xml.includes('<PathOfBuilding')) throw new Error('That decoded, but it is not a Path of Building export.');
+  return xml;
+}
+
+export async function encodeSearch(query) {
+  const z = await pipe(new TextEncoder().encode(JSON.stringify(query)), new CompressionStream('gzip'));
+  let s = '';
+  for (const b of z) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+export const tradeUrl = async (query, league) =>
+  `https://pathofexile2.com/trade/search/poe2/${encodeURIComponent(league)}/${await encodeSearch(query)}`;
+
+export async function decodeTradeLinks(text) {
+  const out = [];
+  const seen = new Set();
+  const re = /pathofexile2?\.com\/trade2?\/search\/poe2\/([^/\s"'<>]+)\/(H4sI[A-Za-z0-9_-]+)/g;
+  for (const m of text.matchAll(re)) {
+    if (seen.has(m[2])) continue;
+    seen.add(m[2]);
+    try {
+      const query = JSON.parse(new TextDecoder().decode(await pipe(b64(m[2]), new DecompressionStream('gzip'))));
+      out.push({ league: decodeURIComponent(m[1]), query });
+    } catch { /* one damaged link should not lose the rest */ }
+  }
+  return out;
+}
+
+/* ---------- mods ---------- */
+const NUM = /[+-]?\d+(?:\.\d+)?/g;
+
+export function matchMod(line) {
+  const nums = [...line.matchAll(NUM)];
+  if (nums.length > 5) return null;
+  // Try every number as a variable first, then keep some literal ("for 3 seconds").
+  const masks = [...Array(1 << nums.length).keys()].sort((a, b) => bits(a) - bits(b));
+  for (const mask of masks) {
+    let i = 0;
+    const vals = [];
+    const key = line.replace(NUM, (n) => {
+      if (mask & (1 << i++)) return n;
+      vals.push(parseFloat(n));
+      return '#';
+    });
+    const hit = Object.hasOwn(stat.by, key) ? stat.by[key] : null;
+    if (hit) {
+      let v = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : (hit.v ?? 1);
+      if (hit.n) v = -v;
+      return { ids: hit.i, value: v };
+    }
+  }
+  return null;
+}
+const bits = (n) => { let c = 0; while (n) { c += n & 1; n >>= 1; } return c; };
+
+const newTotals = () => ({ Fire: 0, Cold: 0, Lightning: 0, Chaos: 0, Strength: 0, Dexterity: 0, Intelligence: 0, Life: 0 });
+
+function addTotals(t, line) {
+  let m;
+  if ((m = line.match(/^([+-]?\d+)% to (.+?) Resistances?$/)) && !/maximum/i.test(m[2])) {
+    const v = +m[1];
+    if (m[2] === 'all Elemental') ELE.forEach((e) => (t[e] += v));
+    else if (m[2] === 'all') RES.forEach((e) => (t[e] += v));
+    else RES.forEach((e) => { if (m[2].includes(e)) t[e] += v; });
+  } else if ((m = line.match(/^([+-]?\d+) to (all Attributes|(?:Strength|Dexterity|Intelligence)(?:(?:,| and) .+)?)$/))) {
+    ATTR.forEach((a) => { if (m[2] === 'all Attributes' || m[2].includes(a)) t[a] += +m[1]; });
+  } else if ((m = line.match(/^([+-]?\d+) to maximum Life$/))) t.Life += +m[1];
+}
+
+function finishItem(item) {
+  item.stats = {};
+  item.totals = newTotals();   // everything on the item, runes included
+  const bare = newTotals();    // runes excluded: that is what a guide target means
+  for (const mod of item.mods) {
+    if (/^Bonded:/.test(mod.text)) continue;
+    addTotals(item.totals, mod.text);
+    if (mod.kind === 'rune') continue;
+    addTotals(bare, mod.text);
+    const hit = matchMod(mod.text);
+    mod.known = !!hit;
+    if (hit) hit.ids.forEach((id) => (item.stats[id] = (item.stats[id] || 0) + hit.value));
+  }
+  item.stats[P_ELE] = bare.Fire + bare.Cold + bare.Lightning;
+  item.stats[P_ALL] = Math.min(bare.Fire, bare.Cold, bare.Lightning);
+  return item;
+}
+
+const roll = (s, r) => s.replace(/(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)(?=\))/g, (_, a, b) => {
+  const dp = Math.max((a.split('.')[1] || '').length, (b.split('.')[1] || '').length);
+  return (+a + r * (+b - +a)).toFixed(dp);
+}).replace(/\((-?\d+(?:\.\d+)?)\)/g, '$1');
+
+export function parsePobItem(raw) {
+  const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+  const rarity = (lines.shift() || '').replace('Rarity:', '').trim();
+  const item = { rarity, name: lines.shift() || '?', base: '', mods: [] };
+  if ((rarity === 'RARE' || rarity === 'UNIQUE') && lines[0] && !/^[\w ]+:/.test(lines[0])) item.base = lines.shift();
+  const at = lines.findIndex((l) => l.startsWith('Implicits:'));
+  const nImp = at < 0 ? 0 : +lines[at].split(':')[1];
+  const variant = lines.find((l) => l.startsWith('Selected Variant:'))?.split(':')[1].trim();
+  lines.slice(at + 1).forEach((l, i) => {
+    if (/^(Corrupted|Mirrored|Sanctified)$/.test(l)) return;
+    const tags = [...l.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]);
+    const v = tags.find((t) => t.startsWith('variant:'));
+    if (v && variant && !v.slice(8).split(',').includes(variant)) return;
+    const r = tags.find((t) => t.startsWith('range:'));
+    const text = roll(l.replace(/\{[^}]*\}/g, ''), r ? parseFloat(r.slice(6)) : 0.5);
+    const kind = tags.includes('rune') ? 'rune' : i < nImp ? 'implicit' : 'explicit';
+    item.mods.push({ text, kind });
+  });
+  return finishItem(item);
+}
+
+export function parseCopiedItem(raw) {
+  const lines = raw.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const get = (k) => lines.find((l) => l.startsWith(k + ':'))?.slice(k.length + 1).trim();
+  const rarity = (get('Rarity') || 'RARE').toUpperCase();
+  const at = lines.findIndex((l) => l.startsWith('Rarity:'));
+  const head = lines.slice(at + 1);
+  const cut = head.findIndex((l) => /^-{3,}$/.test(l));
+  const names = (cut < 0 ? head.slice(0, 2) : head.slice(0, cut));
+  const item = { rarity, name: names[0] || 'Pasted item', base: names[1] || '', itemClass: get('Item Class') || '', mods: [] };
+  for (const l of lines) {
+    if (/^-{3,}$/.test(l) || /^\{.*\}$/.test(l) || names.includes(l)) continue;
+    if (/^(Item Class|Rarity|Requires|Requirements|Level|Str|Dex|Int|Item Level|Sockets|Quality|Armour|Evasion Rating|Energy Shield|Note|Rune|Limited to|Radius)\b.*:/.test(l)) continue;
+    const kind = /\((rune|augment)\)$/i.test(l) ? 'rune' : /\((implicit|enchant)\)$/i.test(l) ? 'implicit' : 'explicit';
+    const text = l.replace(/\s*\((?:implicit|enchant|rune|augment|fractured|crafted|desecrated|mutated)\)/gi, '')
+      .replace(/(\d)\(-?[\d.]+--?[\d.]+\)/g, '$1').replace(/\s+—.*$/, '');
+    const probe = newTotals();
+    addTotals(probe, text);
+    if (matchMod(text) || Object.values(probe).some(Boolean)) item.mods.push({ text, kind });
+  }
+  finishItem(item);
+  const note = get('Note')?.match(/([\d.]+)\s*(divine|div|exalted|exalt|ex|chaos)\b/i);
+  if (note) item.price = { amount: +note[1], currency: /^d/i.test(note[2]) ? 'div' : /^e/i.test(note[2]) ? 'ex' : 'chaos' };
+  return item;
+}
+export const splitListings = (t) => {
+  const key = /^Item Class:/m.test(t) ? /^(?=Item Class:)/m : /^(?=Rarity:)/m;
+  return t.split(key).map((s) => s.trim()).filter((s) => s.length > 10);
+};
+
+/* ---------- build ---------- */
+const attrs = (s) => Object.fromEntries([...s.matchAll(/([\w]+)="([^"]*)"/g)].map((m) => [m[1], unesc(m[2])]));
+const unesc = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+
+export function parseBuild(xml) {
+  const b = attrs(xml.match(/<Build ([^>]*)>/)?.[1] || '');
+  const stats = {};
+  for (const m of xml.matchAll(/<PlayerStat ([^>]*)\/>/g)) { const a = attrs(m[1]); stats[a.stat] = +a.value; }
+  const items = {};
+  for (const m of xml.matchAll(/<Item ([^>]*)>([\s\S]*?)<\/Item>/g))
+    items[attrs(m[1]).id] = parsePobItem(unesc(m[2].replace(/<ModRange[^>]*\/>/g, '')));
+  const active = attrs(xml.match(/<Items ([^>]*)>/)?.[1] || '').activeItemSet || '1';
+  const sets = [...xml.matchAll(/<ItemSet ([^>]*)>([\s\S]*?)<\/ItemSet>/g)];
+  const set = sets.find((s) => attrs(s[1]).id === active) || sets[0];
+  const slots = {};
+  if (set) for (const m of set[2].matchAll(/<Slot ([^>]*)\/>/g)) {
+    const a = attrs(m[1]);
+    if (items[a.itemId]) slots[a.name] = items[a.itemId];
+  }
+  const treeAt = +(attrs(xml.match(/<Tree ([^>]*)>/)?.[1] || '').activeSpec || 1) - 1;
+  const spec = [...xml.matchAll(/<Spec [\s\S]*?<\/Spec>/g)][treeAt]?.[0] || '';
+  let n = 0;
+  for (const m of spec.matchAll(/<Socket ([^>]*)\/>/g)) {
+    const it = items[attrs(m[1]).itemId];
+    if (it) slots[`Jewel ${++n}`] = it;
+  }
+  const gems = [...xml.matchAll(/<Skill ([^>]*)>([\s\S]*?)<\/Skill>/g)]
+    .filter((m) => attrs(m[1]).enabled !== 'false')
+    .map((m) => [...m[2].matchAll(/<Gem ([^>]*?)\/?>/g)].map((g) => attrs(g[1]).nameSpec).filter(Boolean)).filter((g) => g.length);
+  const res = {};
+  for (const r of RES) {
+    const shown = stats[r + 'Resist'] ?? 0;
+    res[r] = { total: shown + (stats[r + 'ResistOverCap'] || 0), cap: shown + (stats['Missing' + r + 'Resist'] || 0) };
+    if (!stats[r + 'ResistOverCap'] && !stats['Missing' + r + 'Resist'] && shown < 75) res[r].cap = 75;
+  }
+  const attr = { Strength: [stats.Str, stats.ReqStr], Dexterity: [stats.Dex, stats.ReqDex], Intelligence: [stats.Int, stats.ReqInt] };
+  return { cls: b.ascendClassName && b.ascendClassName !== 'None' ? b.ascendClassName : b.className, level: +b.level, stats, slots, gems, res, attr };
+}
+
+/* ---------- guide targets ---------- */
+const CAT = { 'accessory.ring': 'Ring', 'accessory.amulet': 'Amulet', 'accessory.belt': 'Belt', 'armour.helmet': 'Helmet', 'armour.chest': 'Body Armour', 'armour.gloves': 'Gloves', 'armour.boots': 'Boots', 'flask.life': 'Life Flask', 'flask.mana': 'Mana Flask', jewel: 'Jewel' };
+export function targetFromQuery(query) {
+  const cat = query.filters?.type_filters?.filters?.category?.option || '';
+  const type = typeof query.type === 'string' ? query.type : query.type?.option;
+  const name = typeof query.name === 'string' ? query.name : query.name?.option;
+  const group = (name && uniqueSlot[name]) || (type && baseSlot[type]) || CAT[cat]
+    || (/^weapon/.test(cat) ? 'Weapon 1' : /^armour/.test(cat) ? 'Weapon 2' : /^jewel/.test(cat) ? 'Jewel' : 'Other');
+  const stats = (query.stats || []).filter((g) => g.type === 'and').flatMap((g) => g.filters || []).filter((f) => !f.disabled)
+    .map((f) => ({ id: f.id, label: label(f.id), min: f.value?.min ?? null }));
+  return { name: name || '', type: type || '', group, stats, query };
+}
+export const label = (id) =>
+  id === P_ELE ? '#% total Elemental Resistance' : id === P_ALL ? '#% to all Elemental Resistances' : stat.lab[id.split('stat_')[1]] || id;
+export const valueOf = (item, id) => item?.stats[id.startsWith('pseudo') ? id : id.split('stat_')[1]] || 0;
+
+const statScore = (item, s) => {
+  const v = valueOf(item, s.id);
+  if (s.min == null) return v ? 1 : 0;
+  if (s.min <= 0) return v >= s.min ? 1 : 0;
+  return Math.max(0, Math.min(1, v / s.min));
+};
+/** 0..1: how much of the guide's target this item meets. */
+export function score(item, target) {
+  if (!item) return 0;
+  if (target.name) return item.name === target.name ? 1 : 0;
+  if (target.group === 'Charm' && target.type && !isType(item, target)) return 0;
+  if (!target.stats.length) return 1;
+  return target.stats.reduce((a, s) => a + statScore(item, s), 0) / target.stats.length;
+}
+
+const isType = (item, t) => !!item && !!t.type && (item.base === t.type || item.name.includes(t.type));
+export const isMirror = (it) => it?.name === "Kalandra's Touch";
+/** Kalandra's Touch reads as whatever is in the other ring slot. */
+export const effective = (slots, slot) => {
+  const it = slots[slot];
+  if (!isMirror(it)) return it;
+  const other = slots[slot === 'Ring 1' ? 'Ring 2' : 'Ring 1'];
+  return isMirror(other) ? undefined : other;
+};
+
+const FAMILY = { Ring: ['Ring 1', 'Ring 2'], Jewel: 'Jewel', Charm: 'Charm', 'Life Flask': ['Flask 1'], 'Mana Flask': ['Flask 2'], 'Weapon 1': ['Weapon 1', 'Weapon 1 Swap', 'Weapon 1 Set 3'], 'Weapon 2': ['Weapon 2', 'Weapon 2 Swap'] };
+// Guides list gear in this order, which places uniques newer than our item data.
+const ORDER = ['Weapon 1', 'Ring', 'Helmet', 'Body Armour', 'Amulet', 'Ring', 'Weapon 2', 'Gloves', 'Belt', 'Boots'];
+export const targetsFrom = (queries) => queries.map(targetFromQuery)
+  .map((t, i, all) => t.group === 'Other' && ORDER[i] && !all.some((x) => x.group === ORDER[i]) ? { ...t, group: ORDER[i], guessed: true } : t);
+
+/** Pair every guide target with one slot. Exact uniques first, then best match. */
+export function assign(build, targets) {
+  const used = new Set();
+  const rows = targets.map((t) => ({ t, slot: null }));
+  const options = (t) => {
+    const f = FAMILY[t.group] ?? [t.group];
+    if (Array.isArray(f)) return f;
+    const count = targets.filter((x) => x.group === t.group).length;
+    const have = Object.keys(build.slots).filter((s) => s.startsWith(f + ' '));
+    const out = [...have];
+    for (let i = 1; out.length < Math.max(count, have.length); i++) if (!out.includes(`${f} ${i}`)) out.push(`${f} ${i}`);
+    return out;
+  };
+  for (const r of rows) if (r.t.name) {
+    const s = options(r.t).find((o) => !used.has(o) && build.slots[o]?.name === r.t.name);
+    if (s) { r.slot = s; used.add(s); }
+  }
+  for (const group of new Set(targets.map((t) => t.group))) {
+    const open = rows.filter((r) => !r.slot && r.t.group === group);
+    if (group.startsWith('Weapon')) {
+      for (const r of open) { const s = options(r.t).find((o) => !used.has(o)); if (s) { r.slot = s; used.add(s); } }
+      continue;
+    }
+    const pairs = open.flatMap((r) => options(r.t).map((s) => ({ r, s, v: score(effective(build.slots, s), r.t) + (isType(build.slots[s], r.t) ? 0.01 : 0) }))).sort((a, b) => b.v - a.v);
+    for (const p of pairs) if (!p.r.slot && !used.has(p.s)) { p.r.slot = p.s; used.add(p.s); }
+  }
+  let extra = 1;
+  return rows.map((r) => {
+    const slot = r.slot || `${r.t.group} (extra ${extra++})`;
+    const item = build.slots[slot];
+    const eff = effective(build.slots, slot);
+    return { slot, target: r.t, item, eff, score: score(eff, r.t), mirrored: isMirror(item) };
+  });
+}
+
+/* ---------- search ---------- */
+/** opts: { stats:[{id,min,on}], loosen:0.5..1, need:number|null, cap:number|null } */
+export function buildSearch(target, { stats = target.stats.map((s) => ({ ...s, on: true })), loosen = 1, need = null, cap = null } = {}) {
+  const q = structuredClone(target.query);
+  const filters = stats.filter((s) => s.on).map((s) => ({
+    id: s.id, value: s.min == null ? {} : { min: s.min * loosen >= 10 ? Math.floor(s.min * loosen) : Math.round(s.min * loosen * 10) / 10 },
+  }));
+  q.stats = need && need < filters.length ? [{ type: 'count', value: { min: need }, filters }] : [{ type: 'and', filters }];
+  if (cap > 0) {
+    q.filters ??= {};
+    q.filters.trade_filters = { filters: { price: { option: 'divine', max: cap } } };
+  }
+  return q;
+}
+
+/* ---------- money and plan ---------- */
+export const toDiv = (p, rates) => !p ? NaN : p.currency === 'div' ? p.amount : rates[p.currency] > 0 ? p.amount / rates[p.currency] : NaN;
+
+const NON_ACTIVE = /Swap|Set 3|extra/;
+export function totalsOf(slots) {
+  const t = newTotals();
+  for (const s of Object.keys(slots)) {
+    if (NON_ACTIVE.test(s)) continue;
+    const it = effective(slots, s);
+    if (it) for (const k in t) t[k] += it.totals[k];
+  }
+  return t;
+}
+/** What changes, and which limits break, if `swaps` {slot:item} are worn. */
+export function check(build, swaps) {
+  const before = totalsOf(build.slots);
+  const after = totalsOf({ ...build.slots, ...swaps });
+  const delta = {};
+  for (const k in before) delta[k] = after[k] - before[k];
+  const breaks = [];
+  const warns = [];
+  for (const r of RES) {
+    const { total, cap } = build.res[r];
+    const now = total + delta[r];
+    if (now < Math.min(cap, total)) (r === 'Chaos' ? warns : breaks).push(`${r} res ${now}%${r === 'Chaos' ? '' : ` (needs ${Math.min(cap, total)}%)`}`);
+  }
+  for (const a of ATTR) {
+    const [have, req] = build.attr[a];
+    if (delta[a] < 0 && have >= req && have + delta[a] < req) breaks.push(`${a} ${have + delta[a]} (needs ${req})`);
+  }
+  return { delta, breaks, warns };
+}
+
+// A full flask, charm or jewel match is worth a quarter of a main gear slot.
+export const weight = (slot) => (/^(Flask|Charm|Jewel)/.test(slot) ? 0.25 : 1);
+
+/** Best set of candidates within budget that keeps resistances and attributes legal. */
+export function plan(build, rows, candidates, budget, rates, maxNodes = 400000) {
+  const groups = rows.map((row) => ({
+    row,
+    opts: candidates.filter((c) => c.slot === row.slot).map((c) => ({ c, div: toDiv(c.price, rates), gain: (score(c.item, row.target) - row.score) * weight(row.slot) }))
+      .filter((o) => o.div >= 0 && o.div <= budget && o.gain > 0.0001),
+  })).filter((g) => g.opts.length).sort((a, b) => best(b) - best(a));
+  function best(g) { return Math.max(...g.opts.map((o) => o.gain)); }
+  const rest = groups.map((_, i) => groups.slice(i).reduce((a, g) => a + best(g), 0)).concat(0);
+  let top = { gain: 0, cost: 0, picks: [] };
+  let nodes = 0;
+  const swaps = {};
+  const picks = [];
+  (function go(i, gain, cost) {
+    if (++nodes > maxNodes) return;
+    if (gain > top.gain + 1e-9 || (Math.abs(gain - top.gain) < 1e-9 && cost < top.cost)) {
+      if (!check(build, swaps).breaks.length) top = { gain, cost, picks: [...picks] };
+    }
+    if (i >= groups.length || gain + rest[i] < top.gain - 1e-9) return;
+    const g = groups[i];
+    for (const o of [...g.opts].sort((a, b) => b.gain - a.gain)) {
+      if (cost + o.div > budget + 1e-9) continue;
+      swaps[g.row.slot] = o.c.item; picks.push({ ...o, slot: g.row.slot });
+      go(i + 1, gain + o.gain, cost + o.div);
+      delete swaps[g.row.slot]; picks.pop();
+    }
+    go(i + 1, gain, cost);
+  })(0, 0, 0);
+  const final = Object.fromEntries(top.picks.map((p) => [p.slot, p.c.item]));
+  return { ...top, complete: nodes <= maxNodes, check: check(build, final) };
+}

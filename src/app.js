@@ -1,0 +1,258 @@
+import * as core from './core.js';
+import { samplePob, guide as preset } from './sample.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const fmt = (n, d = 1) => (Number.isFinite(n) ? String(+n.toFixed(d)) : '?');
+const pct = (n) => Math.round(n * 100) + '%';
+const KEY = 'build-buyer-1';
+const CUR = { div: 'Divine', ex: 'Exalted', chaos: 'Chaos' };
+const SHARE = { Amulet: 0.25, Gloves: 0.15, 'Ring 1': 0.15, 'Body Armour': 0.15, 'Ring 2': 0.1, Boots: 0.1, Helmet: 0.1, 'Weapon 1': 0.1, 'Weapon 2': 0.1, Belt: 0.05 };
+
+const S = {
+  pob: samplePob, guideName: preset.name, variants: preset.variants, league: preset.league, variant: 'Oro Sacrifice Budget',
+  money: { div: 100, ex: 0, chaos: 0 }, rates: { ex: 300, chaos: 0 }, reserve: 6,
+  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '',
+};
+try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
+let saveFailed = false;
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { if (!saveFailed) toast('Could not save. Changes will be lost when you close the app.'); saveFailed = true; } };
+
+let build = null;
+let rows = [];
+let search = {};      // per slot search settings, this session only
+let shot = null;
+let toastT;
+function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 4000); }
+
+const wallet = () => ['div', 'ex', 'chaos'].reduce((a, c) => a + (core.toDiv({ amount: +S.money[c] || 0, currency: c }, S.rates) || 0), 0);
+const spend = () => Math.max(0, wallet() - (+S.reserve || 0));
+const capFor = (slot) => S.caps[slot] ?? Math.max(1, Math.round(spend() * (SHARE[slot] ?? 0.03)));
+/** Other tabs of the same guide that ask for the unique already worn. */
+const usedIn = (item) => item?.rarity === 'UNIQUE' ? Object.keys(S.variants).filter((v) => S.variants[v].some((q) => q.name === item.name)) : [];
+const kept = (r) => S.keep[r.slot] ?? (r.score >= 0.999 || core.isMirror(r.item) || (r.score < 1 && usedIn(r.item).length > 0));
+const live = () => rows.filter((r) => !kept(r));
+
+async function load() {
+  build = core.parseBuild(await core.decodePob(S.pob));
+  if (!S.variants[S.variant]) S.variant = Object.keys(S.variants)[0];
+  rows = core.assign(build, core.targetsFrom(S.variants[S.variant] || []));
+  if (!rows.some((r) => r.slot === S.slot)) S.slot = biggest()?.slot || rows[0]?.slot || '';
+  search = {};
+}
+const biggest = () => live().filter((r) => SHARE[r.slot]).sort((a, b) => (1 - b.score) * (SHARE[b.slot] || 0) - (1 - a.score) * (SHARE[a.slot] || 0))[0];
+
+/* ---------- frame ---------- */
+function render() {
+  $('#who').innerHTML = build ? `<b>Level ${build.level} ${esc(build.cls)}</b><span>${esc(S.guideName)}: ${esc(S.variant)}</span>` : '<b>No build loaded</b>';
+  $('#tabs').innerHTML = [['setup', 'Setup'], ['gear', 'Gear'], ['plan', 'Buy list']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('');
+  $('#purse').innerHTML = `<b class="num">${fmt(spend())} div</b><span>to spend, ${fmt(+S.reserve || 0)} held back</span>`;
+  const top = $('.slots')?.scrollTop || 0;
+  $('#view').innerHTML = S.tab === 'setup' ? setupView() : S.tab === 'gear' ? gearView() : planView();
+  if ($('.slots')) $('.slots').scrollTop = top;
+  if (S.tab === 'setup' && shot) drawShot();
+  save();
+}
+
+/* ---------- setup ---------- */
+const setupView = () => `<div class="setup">
+<section class="step"><div><h2>Build</h2><p>Paste a Path of Building code. On poe.ninja, open the character and use its Path of Building export.</p></div>
+<div><textarea id="pob" aria-label="Path of Building code" placeholder="Paste the code here" spellcheck="false"></textarea>
+<div class="row"><button class="main" data-act="pob">Load build</button><button data-act="sample">Use the sample build</button></div></div></section>
+
+<section class="step"><div><h2>Guide</h2><p>Pick a stage of the guide. To use another guide, open its page, select all, copy, then paste it here. Each paste reads the stage that was open.</p></div>
+<div><div class="row"><label>Stage <select id="variant">${Object.keys(S.variants).map((v) => `<option ${v === S.variant ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+<span class="dim">${rows.length} targets, ${esc(S.league)}</span></div>
+<div id="guidebox" class="drop" tabindex="0" role="textbox" aria-label="Paste a guide page here">Click here, then paste a copied guide page or its trade links</div>
+<div class="row"><button data-act="preset">Go back to Ulf's guide</button></div></div></section>
+
+<section class="step"><div><h2>Budget</h2><p>Rates change daily. Check them before a big purchase. Currency with no rate is not counted.</p></div>
+<div><div class="row">${Object.keys(CUR).map((c) => `<label>${CUR[c]} <input type="number" min="0" step="any" data-money="${c}" value="${esc(S.money[c])}"></label>`).join('')}</div>
+<div class="row"><label>Exalted per divine <input type="number" min="0" step="any" data-rate="ex" value="${esc(S.rates.ex)}"></label>
+<label>Chaos per divine <input type="number" min="0" step="any" data-rate="chaos" value="${esc(S.rates.chaos || '')}"></label>
+<label>Hold back (div) <input type="number" min="0" step="any" id="reserve" value="${esc(S.reserve)}"></label></div></div></section>
+
+<section class="step"><div><h2>Currency screenshot</h2><p>Paste a screenshot of your currency tab (Win+Shift+S, then Ctrl+V). Drag a tight box around each stack number. The boxes are remembered for next time.</p></div>
+<div>${shot ? `<div class="row"><label>Box for <select id="boxcur">${Object.keys(CUR).map((c) => `<option value="${c}" ${c === boxCur ? 'selected' : ''}>${CUR[c]}${S.boxes[c] ? ' (set)' : ''}</option>`).join('')}</select></label>
+<button class="main" data-act="read" ${Object.keys(S.boxes).length ? '' : 'disabled'}>Read numbers</button><button data-act="noshot">Remove screenshot</button></div>
+<canvas id="shot"></canvas><div id="found">${foundView()}</div>`
+    : '<div class="drop">Paste a screenshot anywhere on this page</div>'}</div></section></div>`;
+
+let boxCur = 'div';
+let found = null;
+const foundView = () => !found ? '' : `<div class="panel"><h3>Check these before using them</h3><div class="row">${Object.entries(found).map(([c, f]) => `<label>${CUR[c]} <input type="number" min="0" data-found="${c}" value="${esc(f.text)}"></label>${f.text === '' ? '<span class="bad">Not readable. Type it in.</span>' : f.confidence < 75 ? '<span class="warn">Unsure</span>' : ''}`).join('')}<button class="main" data-act="usefound">Use as budget</button></div></div>`;
+
+function drawShot(live) {
+  const c = $('#shot'); if (!c) return;
+  c.width = shot.width; c.height = shot.height;
+  const g = c.getContext('2d'); g.drawImage(shot, 0, 0);
+  const lw = Math.max(2, shot.width / 500);
+  for (const [k, b] of Object.entries({ ...S.boxes, ...(live ? { [boxCur]: live } : {}) })) {
+    g.strokeStyle = '#ec8a4b'; g.lineWidth = lw; g.strokeRect(b.x * c.width, b.y * c.height, b.w * c.width, b.h * c.height);
+    g.font = `600 ${lw * 7}px sans-serif`; g.fillStyle = '#ec8a4b'; g.fillText(CUR[k], b.x * c.width, b.y * c.height - lw * 2);
+  }
+}
+/** Enlarge the box and turn bright digits into black on white. */
+function crop(b) {
+  const w = Math.max(1, b.w * shot.width), h = Math.max(1, b.h * shot.height), k = Math.max(1, 64 / h), pad = 24;
+  const c = document.createElement('canvas'); c.width = w * k + pad * 2; c.height = h * k + pad * 2;
+  const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
+  g.drawImage(shot, b.x * shot.width, b.y * shot.height, w, h, pad, pad, w * k, h * k);
+  const d = g.getImageData(0, 0, c.width, c.height);
+  let max = 0; const lum = (i) => Math.min(d.data[i], d.data[i + 1], d.data[i + 2]);
+  for (let i = 0; i < d.data.length; i += 4) max = Math.max(max, lum(i));
+  for (let i = 0; i < d.data.length; i += 4) { const v = lum(i) > max * 0.62 ? 0 : 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; }
+  g.putImageData(d, 0, 0);
+  return c.toDataURL('image/png');
+}
+
+/* ---------- gear ---------- */
+function gearView() {
+  if (!build || !rows.length) return '<div class="empty"><h2>Load a build and a guide first</h2><button class="main" data-tab="setup">Open setup</button></div>';
+  const r = rows.find((x) => x.slot === S.slot) || rows[0];
+  return `<div class="gear"><div class="slots">${rows.map((x) => {
+    const k = kept(x), n = S.cands.filter((c) => c.slot === x.slot).length;
+    return `<button class="slot" data-slot="${esc(x.slot)}" aria-current="${x === r}"><small>${esc(x.slot)}${n ? ` · ${n} listed` : ''}</small><small class="${x.score >= 0.999 ? 'ok' : ''}">${k && x.score < 0.999 ? 'keeping' : pct(x.score)}</small>
+<span class="name ${esc(x.item?.rarity || 'dim')}">${esc(x.item?.name || 'Empty')}</span><span class="bar ${x.score >= 0.999 ? 'full' : ''}"><i style="width:${pct(x.score)}"></i></span></button>`;
+  }).join('')}</div><div class="detail">${detailView(r)}</div></div>`;
+}
+const wants = (t) => t.name || t.type || `a ${/Flask/.test(t.group) ? 'magic' : 'rare'} ${/^Weapon/.test(t.group) ? (t.group === 'Weapon 1' ? 'weapon' : 'off-hand') : t.group.toLowerCase()}`;
+const searchOf = (r) => (search[r.slot] ??= { stats: r.target.stats.map((s) => ({ ...s, on: true })), loosen: 1, need: r.target.stats.length });
+
+function detailView(r) {
+  const s = searchOf(r), on = s.stats.filter((x) => x.on).length, why = usedIn(r.item).filter((v) => v !== S.variant);
+  const cands = S.cands.filter((c) => c.slot === r.slot);
+  return `<div class="head"><div><h2>${esc(r.slot)}: guide wants ${esc(wants(r.target))}</h2>
+<p class="dim">Worn now: <span class="${esc(r.item?.rarity || '')}">${esc(r.item?.name || 'nothing')}</span>${r.mirrored && r.eff ? `, which copies ${esc(r.eff.name)}` : ''}</p>
+${why.length && r.score < 1 ? `<p class="ok">This item is the target in ${esc(why.join(' and '))}, so replacing it would be a step back.</p>` : ''}
+${r.target.guessed ? '<p class="warn">Slot guessed from the guide\'s order. This unique is not in the item data yet.</p>' : ''}</div>
+<label class="row"><input type="checkbox" id="keep" ${kept(r) ? 'checked' : ''}> Keep what I have</label></div>
+${r.target.stats.length ? `<div class="scroll"><table><thead><tr><th>Search</th><th>Stat</th><th class="r">Guide minimum</th><th class="r">Worn</th></tr></thead><tbody>${s.stats.map((x, i) => {
+    const v = core.valueOf(r.eff, x.id), good = x.min == null ? !!v : v >= x.min;
+    return `<tr><td><input type="checkbox" data-on="${i}" ${x.on ? 'checked' : ''} aria-label="Include ${esc(x.label)}"></td><td>${esc(x.label.replace(/#/g, 'X'))}</td><td class="r">${x.min == null ? 'any' : `<input type="number" step="any" data-min="${i}" value="${x.min}" aria-label="Minimum ${esc(x.label)}">`}</td><td class="r ${good ? 'ok' : 'bad'}">${fmt(v)}</td></tr>`;
+  }).join('')}</tbody></table></div>` : ''}
+<div class="panel"><div class="row"><label>Most to pay (div) <input type="number" min="0" step="any" id="cap" value="${capFor(r.slot)}"></label>
+${r.target.stats.length > 1 ? `<label>Match <select id="need">${Array.from({ length: on }, (_, i) => on - i).map((n) => `<option value="${n}" ${n === Math.min(s.need, on) ? 'selected' : ''}>${n === on ? `all ${on}` : `any ${n} of ${on}`}</option>`).join('')}</select></label>
+<label>Minimums at <input type="range" id="loosen" min="0.5" max="1" step="0.05" value="${s.loosen}"><output class="num">${pct(s.loosen)}</output></label>` : ''}</div>
+<div class="row"><button class="main" data-act="search">Search trade site</button><span class="dim">Opens in your browser. Too few results? Match fewer stats or lower the minimums.</span></div></div>
+<div class="panel"><h3>Add listings</h3><textarea id="listing" aria-label="Copied item text" placeholder="Paste copied item text here. You can paste several items at once." spellcheck="false"></textarea>
+<div class="row"><label>Price <input type="number" min="0" step="any" id="price"></label><select id="cur" aria-label="Currency">${Object.keys(CUR).map((c) => `<option value="${c}">${CUR[c]}</option>`).join('')}</select><button data-act="add">Add to ${esc(r.slot)}</button></div></div>
+${cands.length ? candTable(cands, r) : ''}`;
+}
+function candTable(cands, r) {
+  const list = cands.map((c) => {
+    const div = core.toDiv(c.price, S.rates), sc = core.score(c.item, r.target), gain = sc - r.score;
+    return { c, div, sc, gain, per: gain > 0 ? gain / Math.max(div, 0.1) : gain, k: core.check(build, { [r.slot]: c.item }) };
+  }).sort((a, b) => (b.k.breaks.length === 0) - (a.k.breaks.length === 0) || b.gain - a.gain);
+  return `<div class="scroll"><table><thead><tr><th>Listing</th><th class="r">Price</th><th class="r">Guide match</th><th class="r">Gain per div</th><th>Effect if worn alone</th><th></th></tr></thead><tbody>${list.map(({ c, div, sc, gain, per, k }) => `<tr><td class="${esc(c.item.rarity)}">${esc(c.item.name)}</td>
+<td class="r"><input type="number" min="0" step="any" data-price="${c.id}" value="${esc(c.price.amount)}" aria-label="Price"> ${esc(c.price.currency)}${Number.isFinite(div) ? '' : '<br><span class="bad">set its rate</span>'}</td>
+<td class="r ${gain > 0 ? 'ok' : 'bad'}">${pct(sc)}</td><td class="r">${fmt(per * 100)}</td><td>${effect(k)}</td><td><button class="link" data-del="${c.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>`;
+}
+const effect = (k) => {
+  const d = Object.entries(k.delta).filter(([, v]) => v).map(([n, v]) => `${v > 0 ? '+' : ''}${v} ${core.RES.includes(n) ? n.toLowerCase() + ' res' : n}`).join(', ');
+  return `${k.breaks.length ? `<span class="bad">Breaks ${esc(k.breaks.join(', '))}</span><br>` : ''}${k.warns.length ? `<span class="warn">${esc(k.warns.join(', '))}</span><br>` : ''}<span class="dim">${esc(d || 'No change to resistances, attributes or life')}</span>`;
+};
+
+/* ---------- plan ---------- */
+function planView() {
+  if (!build) return '<div class="empty"><h2>Load a build first</h2></div>';
+  const p = core.plan(build, live(), S.cands, spend(), S.rates), todo = live().filter((r) => !S.cands.some((c) => c.slot === r.slot)).sort((a, b) => (SHARE[b.slot] || 0) * (1 - b.score) - (SHARE[a.slot] || 0) * (1 - a.score));
+  return `<div class="plan">${p.picks.length ? `<div><h2>${p.picks.length === 1 ? 'Buy this item' : `Buy these ${p.picks.length} items`}</h2><p class="dim">The closest match to the guide from your listings, inside the budget, with resistances and attributes still met.</p></div>
+<div class="sum"><div><b class="num">${fmt(p.cost)} div</b><span>total cost</span></div><div><b class="num">${fmt(spend() - p.cost)} div</b><span>left to spend</span></div><div><b class="num">${p.check.delta.Life > 0 ? '+' : ''}${p.check.delta.Life}</b><span>flat life</span></div></div>
+<div class="scroll"><table><thead><tr><th>Slot</th><th>Buy</th><th class="r">Cost</th><th class="r">Guide match</th></tr></thead><tbody>${p.picks.sort((a, b) => b.gain - a.gain).map((x) => `<tr><td><button class="link" data-slot="${esc(x.slot)}">${esc(x.slot)}</button></td><td class="${esc(x.c.item.rarity)}">${esc(x.c.item.name)}</td><td class="r">${fmt(x.div)} div</td><td class="r">${pct(rows.find((r) => r.slot === x.slot).score)} to <b class="ok">${pct(core.score(x.c.item, rows.find((r) => r.slot === x.slot).target))}</b></td></tr>`).join('')}</tbody></table></div>
+<p>${effect(p.check)}</p>${p.complete ? '' : '<p class="warn">There were too many combinations to try them all, so a better set may exist. Remove weak listings.</p>'}`
+    : `<div class="empty"><h2>${S.cands.length ? 'No listing fits yet' : 'No listings yet'}</h2><p>${S.cands.length ? 'Each one is over budget, no better than what is worn, or breaks a resistance or attribute.' : 'Search a slot, then paste a few listings back in.'}</p></div>`}
+${todo.length ? `<div><h2>Slots with no listings</h2><div class="scroll"><table><thead><tr><th>Slot</th><th>Guide wants</th><th class="r">Match now</th><th class="r">Most to pay</th></tr></thead><tbody>${todo.map((r) => `<tr><td><button class="link" data-slot="${esc(r.slot)}">${esc(r.slot)}</button></td><td>${esc(wants(r.target))}</td><td class="r">${pct(r.score)}</td><td class="r">${capFor(r.slot)} div</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+<p class="dim">Match counts how many guide stats an item meets. It does not calculate damage. Percentage bonuses, runes you would add and set effects are not simulated. Not affiliated with or endorsed by Grinding Gear Games.</p></div>`;
+}
+
+/* ---------- actions ---------- */
+const row = () => rows.find((r) => r.slot === S.slot) || rows[0];
+const acts = {
+  async pob() {
+    const old = S.pob; S.pob = $('#pob').value;
+    try { await load(); S.cands = []; S.keep = {}; S.tab = 'gear'; render(); toast('Build loaded'); } catch (e) { S.pob = old; await load(); toast(e.message); }
+  },
+  async sample() { S.pob = samplePob; S.cands = []; S.keep = {}; await load(); render(); toast('Sample build loaded'); },
+  async preset() { Object.assign(S, { variants: preset.variants, guideName: preset.name, league: preset.league, variant: 'Oro Sacrifice Budget', cands: [], keep: {}, caps: {} }); await load(); render(); },
+  async search() {
+    const r = row(), s = searchOf(r);
+    window.open(await core.tradeUrl(core.buildSearch(r.target, { stats: s.stats, loosen: s.loosen, need: s.need, cap: capFor(r.slot) }), S.league));
+  },
+  add() {
+    const text = $('#listing').value, price = $('#price').value, r = row();
+    const items = core.splitListings(text).map(core.parseCopiedItem).filter((i) => i.mods.length || i.rarity === 'UNIQUE');
+    if (!items.length) return toast('No item found. Paste the full copied item text, starting with Item Class or Rarity.');
+    if (price === '' && items.some((i) => !i.price)) return toast('Enter a price first.');
+    let id = Math.max(0, ...S.cands.map((c) => c.id));
+    for (const item of items) S.cands.push({ id: ++id, slot: r.slot, item, price: item.price || { amount: +price, currency: $('#cur').value } });
+    render(); toast(`${items.length} added to ${r.slot}`);
+  },
+  noshot() { shot = null; found = null; render(); },
+  async read() {
+    found = {};
+    try { for (const c of Object.keys(S.boxes)) found[c] = await window.desktop.readNumber(crop(S.boxes[c])); } catch { found = null; toast('Reading failed. Type the amounts in the budget boxes instead.'); }
+    render();
+  },
+  usefound() { document.querySelectorAll('[data-found]').forEach((i) => { if (i.value !== '') S.money[i.dataset.found] = +i.value; }); found = null; render(); toast('Budget updated'); },
+};
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.tab) { S.tab = d.tab; render(); $('main').scrollTop = 0; }
+  else if (d.slot) { S.slot = d.slot; S.tab = 'gear'; render(); $('.detail').scrollTop = 0; }
+  else if (d.del) { S.cands = S.cands.filter((c) => c.id !== +d.del); render(); }
+  else if (d.act) await acts[d.act]();
+});
+document.addEventListener('change', async (e) => {
+  const t = e.target, d = t.dataset, n = Math.max(0, +t.value || 0);
+  if (t.id === 'variant') { S.variant = t.value; S.cands = []; S.keep = {}; await load(); }
+  else if (d.money) S.money[d.money] = n;
+  else if (d.rate) S.rates[d.rate] = n;
+  else if (t.id === 'reserve') S.reserve = n;
+  else if (t.id === 'keep') S.keep[row().slot] = t.checked;
+  else if (t.id === 'cap') S.caps[row().slot] = n;
+  else if (d.price) S.cands.find((c) => c.id === +d.price).price.amount = n;
+  else if (d.on) { const s = searchOf(row()); s.stats[d.on].on = t.checked; s.need = s.stats.filter((x) => x.on).length; }
+  else if (d.min) searchOf(row()).stats[d.min].min = +t.value || 0;
+  else if (t.id === 'need') searchOf(row()).need = +t.value;
+  else if (t.id === 'loosen') searchOf(row()).loosen = +t.value;
+  else if (t.id === 'boxcur') { boxCur = t.value; return; }
+  else return;
+  // Keep half-typed listing text when another control changes.
+  const draft = $('#listing')?.value, price = $('#price')?.value, cur = $('#cur')?.value, y = $('.detail')?.scrollTop, my = $('main').scrollTop, id = t.id;
+  render();
+  if ($('#listing') && draft != null) { $('#listing').value = draft; $('#price').value = price; $('#cur').value = cur; $('.detail').scrollTop = y; }
+  $('main').scrollTop = my;
+  if (id) document.getElementById(id)?.focus({ preventScroll: true });
+});
+document.addEventListener('paste', async (e) => {
+  if (S.tab !== 'setup') return;
+  const img = [...e.clipboardData.items].find((i) => i.type.startsWith('image/'));
+  const typing = /^(TEXTAREA|INPUT)$/.test(e.target.tagName);
+  const html = e.clipboardData.getData('text/html') + '\n' + e.clipboardData.getData('text/plain');
+  if (img && !/trade/.test(html)) { e.preventDefault(); shot = await createImageBitmap(img.getAsFile()); found = null; render(); return; }
+  if (typing) return;
+  e.preventDefault();
+  const links = await core.decodeTradeLinks(html);
+  if (!links.length) return toast('No trade links found in that. Select the whole guide page, copy it, and paste again.');
+  const mine = S.guideName === preset.name ? {} : S.variants;
+  let i = 1; while (mine[`Stage ${i}`]) i++;
+  Object.assign(S, { variants: { ...mine, [`Stage ${i}`]: links.map((l) => l.query) }, guideName: 'My guide', league: links[0].league, variant: `Stage ${i}`, cands: [], keep: {}, caps: {} });
+  await load(); render(); toast(`${links.length} targets read from the guide`);
+});
+let drag = null;
+const at = (e) => { const b = $('#shot').getBoundingClientRect(), f = (v) => Math.min(1, Math.max(0, v)); return { x: f((e.clientX - b.left) / b.width), y: f((e.clientY - b.top) / b.height) }; };
+const rect = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+document.addEventListener('pointerdown', (e) => { if (e.target.id === 'shot') { drag = at(e); e.preventDefault(); } });
+document.addEventListener('pointermove', (e) => { if (drag) drawShot(rect(drag, at(e))); });
+document.addEventListener('pointerup', (e) => {
+  if (!drag) return;
+  const r = rect(drag, at(e)); drag = null;
+  if (r.w * shot.width < 4 || r.h * shot.height < 4) return drawShot();
+  S.boxes[boxCur] = r; boxCur = Object.keys(CUR).find((c) => !S.boxes[c]) || boxCur;
+  const y = $('main').scrollTop; render(); $('main').scrollTop = y;
+});
+
+try { await load(); } catch (e) { S.pob = samplePob; await load(); toast(e.message); }
+render();

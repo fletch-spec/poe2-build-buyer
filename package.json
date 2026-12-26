@@ -1,0 +1,20 @@
+{
+  "name": "poe2-build-buyer",
+  "version": "0.1.0",
+  "description": "Compare a PoE2 build with a guide and plan purchases within a budget",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^45.8.2"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "tesseract.js": "^7.0.0"
+  },
+  "type": "module",
+  "private": true
+}
