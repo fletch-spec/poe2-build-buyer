@@ -81,11 +81,12 @@ ${S.guides.length ? `<div class="picks">${S.guides.map((x) => { const n = Object
 ${g ? `<div class="row"><label>Name <input id="guidename" maxlength="60" value="${esc(g.name)}"></label>${removeView('rmguide', others ? `Remove it from ${others + 1} characters?` : 'Remove it and its listings?')}</div>` : ''}
 ${names.length ? `<div class="row"><label>Stage <select id="variant">${names.map((v) => `<option ${v === S.variant ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
 <span class="dim">${core.targetsFrom(S.variants[S.variant]).length} targets, ${esc(S.league)}</span></div>` : ''}
-${g?.url ? `<h3>${names.length ? 'Update its stages' : 'Get its stages'}</h3><p>${waiting ? 'Waiting for the build file. Download it from the guide\'s page and the app adds every stage.' : 'Open the guide and download its build file. The app picks it up from your Downloads folder.'}</p>
-<div class="row"><button ${names.length ? '' : 'class="main"'} data-act="openguide">Open guide</button><button data-act="stage" title="Copies the guide's own search minimums for the stage that is open. Press Ctrl+A, then Ctrl+C on the page first.">Add copied stage</button></div>` : ''}
-<h3>Add a guide</h3><p>Paste a Mobalytics link or a Path of Building code. You can also drop a downloaded build file anywhere on the app.</p>
-<textarea id="guidecode" aria-label="Guide's link or code" placeholder="Paste the link or code here" spellcheck="false"></textarea>
-<div class="row"><button class="main" data-act="guide">Add guide</button><button data-act="choose">Choose a file</button><input type="file" id="file" accept=".zip,.build" hidden></div>`;
+${g?.url ? `<div class="row"><button data-act="openguide">Open its page</button><button data-act="stage" title="For the guide's own search minimums: open a stage on its page, press Ctrl+A, then Ctrl+C, then press this.">Add copied stage</button></div>` : ''}
+<h3>Add a guide</h3><p>Download a guide's build file from Mobalytics. The app finds it in your Downloads folder and adds every stage. You can also drop the file on the app.</p>
+<div class="row"><button class="main" data-act="browse">Browse guides</button><button data-act="choose">Choose a file</button><input type="file" id="file" accept=".zip,.build" hidden></div>
+<h3>Or paste a code</h3>
+<textarea id="guidecode" aria-label="Guide's Path of Building code" placeholder="Paste a Path of Building code here" spellcheck="false"></textarea>
+<div class="row"><button data-act="guide">Add from code</button></div>`;
   },
 
   budget: () => `<h2>Budget</h2><p>Rates change daily. Check them before a big purchase. Currency with no rate is not counted.</p>
@@ -133,6 +134,7 @@ function renderPop() {
 }
 async function openPop(name, at = null) {
   pop = name; popAt = at; armed = '';
+  if (name === 'guide') window.desktop.awaitBuild();
   $('#pop').hidden = false;
   $('#pop').scrollTop = 0;
   renderPop();
@@ -278,7 +280,7 @@ const effect = (k) => {
 function startView() {
   const step = (name, title, text, done) => `<li class="${done ? 'done' : ''}"><div><h3>${title}</h3><p class="dim">${esc(done || text)}</p></div><button class="${done ? '' : 'main'}" data-pop="${name}">${done ? 'Change' : 'Load'}</button></li>`;
   return `<div class="empty"><h2>Load your build and a guide</h2><ol class="start">${step('build', 'Your build', 'What you wear now, from a Path of Building code.', build && store.charName(S.me))}
-${step('guide', 'A guide', S.guide ? `${S.guideName} has no stages yet.` : 'What you are working towards, from a Path of Building code or a Mobalytics link.', S.variant && S.guideName)}</ol></div>`;
+${step('guide', 'A guide', S.guide ? `${S.guideName} has no stages yet.` : 'What you are working towards, from a Mobalytics build file or a Path of Building code.', S.variant && S.guideName)}</ol></div>`;
 }
 
 /* ---------- plan ---------- */
@@ -362,14 +364,6 @@ async function addPage(html, url) {
   toast(`${added}: ${links.length} targets read from the guide`);
 }
 
-/** Open a guide in the browser, then watch Downloads for its build file. */
-let waiting = false;
-async function openGuide() {
-  waiting = true;
-  await window.desktop.awaitBuild(true); // before the page opens, so a quick download is not missed
-  window.open(S.guide.url);
-  if (pop === 'guide') renderPop();
-}
 /** A build file from a guide page: one stage as .build, or all of them in a .zip. */
 async function addFile(name, bytes, quiet = false) {
   let g = null;
@@ -378,14 +372,16 @@ async function addFile(name, bytes, quiet = false) {
     g = core.guideFromFiles(await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() }))), name);
   } catch { /* not a guide */ }
   if (!g) return quiet || toast('No guide found in that file. Download the build file from the guide\'s page.');
-  store.addWhole(S, { ...g, url: store.guideUrl(g.url) });
-  waiting = false; window.desktop.awaitBuild(false);
+  g.url = store.guideUrl(g.url);
+  const have = quiet && S.guides.find((x) => x.url === g.url && JSON.stringify(x.variants) === JSON.stringify(g.variants));
+  if (have) return have === S.guide || toast(`You already have this guide, as ${have.name}.`);
+  store.addWhole(S, g);
   await load(); render();
   const n = Object.keys(g.variants).length;
   toast(n === 1 ? 'Guide added with one stage' : `Guide added with ${n} stages. Pick one from the list.`);
   if (n > 1 && pop !== 'guide') openPop('guide');
 }
-window.desktop.onBuildFile((f) => { if (f) addFile(f.name, f.bytes, true); else { waiting = false; if (pop === 'guide') renderPop(); } });
+window.desktop.onBuildFile((f) => addFile(f.name, f.bytes, true));
 document.addEventListener('dragover', (e) => e.preventDefault());
 document.addEventListener('drop', async (e) => {
   const f = e.dataTransfer.files[0];
@@ -403,14 +399,13 @@ const acts = {
   },
   async guide() {
     const text = $('#guidecode').value.trim(), url = store.guideUrl(text);
-    if (!text) return toast('Paste a code or link first.');
+    if (!text) return toast('Paste a code first.');
     if (/H4sI/.test(text)) return addPage(text, '');
     if (url) {
       store.addGuideUrl(S, url);
       $('#guidecode').value = '';
       await load(); render();
-      await openGuide();
-      return toast('Guide opened in your browser. Download its build file there.');
+      return toast(S.variant ? 'You already have this guide.' : 'Now download the build file from that page. The app adds it from Downloads.');
     }
     let g;
     try { g = core.guideFromPob(await core.decodePob(text)); } catch (e) { return toast(e.message); }
@@ -419,7 +414,8 @@ const acts = {
     await load(); render();
     toast(!isNew ? `You already have this guide, as ${S.guideName}.` : n === 1 ? 'Guide added. That code holds one gear set, so there is one stage.' : `Guide added with ${n} stages. Pick one from the list.`);
   },
-  openguide: openGuide,
+  openguide() { window.open(S.guide.url); },
+  browse() { window.open('https://mobalytics.gg/poe-2/builds'); },
   choose() { $('#file').click(); },
   async stage() {
     const c = await window.desktop.copied().catch(() => null);

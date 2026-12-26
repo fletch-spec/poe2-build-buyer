@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('desktop', {
   onTradeFeedback: (fn) => ipcRenderer.on('trade-feedback', (_e, r) => fn(r)),
   feedbackRead: () => ipcRenderer.invoke('feedback-read'),
   feedbackWrite: (text) => ipcRenderer.invoke('feedback-write', text),
-  awaitBuild: (on) => ipcRenderer.invoke('await-build', on),
+  awaitBuild: () => ipcRenderer.send('await-build'),
   onBuildFile: (fn) => ipcRenderer.on('build-file', (_e, f) => fn(f)),
   copied: () => ipcRenderer.invoke('copied'),
   rates: () => ipcRenderer.invoke('rates'),
