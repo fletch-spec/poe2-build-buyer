@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { readNumber } = require('./ocr.cjs');
 const trade = require('./trade.cjs');
+const downloads = require('./downloads.cjs');
 const updater = require('./updater.cjs');
 const { readCopied } = require('./copied.cjs');
 
@@ -56,6 +57,7 @@ app.whenReady().then(() => {
   win.webContents.setWindowOpenHandler(({ url }) => { open(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   trade.attach(win, open);
+  downloads.attach(win);
   updater.attach(win);
   win.loadFile(path.join(__dirname, 'index.html'));
 });

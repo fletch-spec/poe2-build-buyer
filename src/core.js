@@ -20,6 +20,7 @@ const pipe = async (bytes, stream) =>
 export async function decodePob(text) {
   text = text.trim();
   if (text.startsWith('<')) return text;
+  if (/^https?:\/\/\S+$/i.test(text)) throw new Error('The app can\'t read that link. Open it, copy its Path of Building code, then paste the code here.');
   const code = (text.match(/[A-Za-z0-9_\-+/=]{100,}/g) || []).sort((a, b) => b.length - a.length)[0];
   if (!code) throw new Error('No Path of Building code found in that text. Paste the long code, not a link.');
   let xml;
@@ -326,6 +327,46 @@ export function guideFromPob(xml) {
   }
   if (!stage) throw new Error('That build has no gear in it, so there is nothing to compare with.');
   return { name: `${build.cls} guide`, variants, stage };
+}
+
+const FILE_SLOT = { Helm: 'Helmet', BodyArmour: 'Body Armour', Gloves: 'Gloves', Boots: 'Boots', Amulet: 'Amulet', Belt: 'Belt' };
+const SETS = ['', ' Swap', ' Set 3'];
+function fileSlot({ inventory_id: id = '', slot_x: x = 0 }, item) {
+  const [, kind, n] = String(id).match(/^([A-Za-z]+)(\d*)$/) || [];
+  if (kind === 'Weapon' || kind === 'Offhand') return SETS[n - 1] == null ? '' : `Weapon ${kind === 'Weapon' ? 1 : 2}${SETS[n - 1]}`;
+  if (kind === 'Ring') return `Ring ${n}`;
+  if (kind === 'Charm') return `Charm ${x + 1}`;
+  if (kind === 'Flask') return `Flask ${/Life Flask/.test(item.base) ? 1 : /Mana Flask/.test(item.base) ? 2 : x + 1}`;
+  return FILE_SLOT[kind] || '';
+}
+/** Read the build files a guide page offers for download. Each file is one stage. Null when none of them is a guide. */
+export function guideFromFiles(files, fileName = '') {
+  const variants = {};
+  // The zip is named after the guide. A single file is named after its stage as well, so its title comes from inside.
+  let title = /\.zip$/i.test(fileName) ? fileName.slice(0, -4).replace(/ \(\d+\)$/, '').trim() : '', url = '';
+  for (const { name, text } of files) {
+    let d;
+    try { d = JSON.parse(text); } catch { continue; }
+    if (!Array.isArray(d?.inventory_slots)) continue;
+    const entries = [];
+    for (const s of d.inventory_slots) {
+      const [base = '', ...lines] = String(s?.additional_text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+      const item = finishItem({ rarity: s?.unique_name ? 'UNIQUE' : 'RARE', name: s?.unique_name || base, base, mods: lines.map((l) => ({ text: l.replace(/^\d+\.\s+/, ''), kind: 'explicit' })) });
+      const slot = item.name && fileSlot(s, item);
+      if (slot) entries.push(entryFromItem(slot, item));
+    }
+    if (!entries.length) continue;
+    // Files are named "stage - guide title", with the title cut short.
+    const full = String(d.name || name.replace(/\.build$/i, '')), cuts = [...full.matchAll(/ - /g)].map((m) => m.index);
+    const cut = cuts.find((i) => title.startsWith(full.slice(i + 3))) ?? (title.startsWith(full) ? -1 : cuts[0] ?? -1);
+    if (!title) title = full.slice(cut < 0 ? 0 : cut + 3);
+    const stage = cut < 0 ? 'Default' : full.slice(0, cut).trim().slice(0, 60);
+    let label = stage;
+    for (let n = 2; Object.hasOwn(variants, label); n++) label = `${stage} ${n}`;
+    variants[label] = entries;
+    url ||= String(d.link || '');
+  }
+  return Object.keys(variants).length ? { name: guideTitle(title) || 'My guide', variants, url } : null;
 }
 
 /** Pair every guide target with one slot. Exact uniques first, then best match. */

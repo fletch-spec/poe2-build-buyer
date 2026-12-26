@@ -100,6 +100,16 @@ export function addGuideUrl(S, url) {
   addGuide(S, { name, variants: {}, page: true, title: '', url, auto: true });
 }
 
+/** Add a guide downloaded whole. It fills in, or replaces the stages of, the guide with the same address. */
+export function addWhole(S, { name, variants, url }) {
+  const now = S.guide, g = (url && S.guides.find((x) => x.url === url)) || (now?.page && now.url && !Object.keys(now.variants).length ? now : null);
+  if (!g) { addGuide(S, { name, variants, page: true, title: name, url, auto: true }); return; }
+  Object.assign(g, { variants, title: name, url: url || g.url });
+  if (g.auto) g.name = uniqueGuideName(S, name, g);
+  for (const c of S.chars) for (const k in c.spots) if (k.startsWith(`${g.id}/`)) c.spots[k].keep = {};
+  S.me.guide = g.id;
+}
+
 /** Add one stage copied from a guide page. Stages of the same page collect in one guide, and copying one again replaces it. */
 export function addStage(S, queries, { title = '', stage = '', url = '', league = LEAGUE } = {}) {
   const now = S.guide, waiting = now?.page && now.url && !Object.keys(now.variants).length; // added by its link, no stage copied yet

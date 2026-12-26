@@ -1,5 +1,6 @@
 import * as core from './core.js';
 import * as store from './store.js';
+import { unzip } from './zip.js';
 import { iconFor } from './icons.js';
 import { describe, refLabel, appendNotes } from './feedback.js';
 
@@ -80,11 +81,11 @@ ${S.guides.length ? `<div class="picks">${S.guides.map((x) => { const n = Object
 ${g ? `<div class="row"><label>Name <input id="guidename" maxlength="60" value="${esc(g.name)}"></label>${removeView('rmguide', others ? `Remove it from ${others + 1} characters?` : 'Remove it and its listings?')}</div>` : ''}
 ${names.length ? `<div class="row"><label>Stage <select id="variant">${names.map((v) => `<option ${v === S.variant ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
 <span class="dim">${core.targetsFrom(S.variants[S.variant]).length} targets, ${esc(S.league)}</span></div>` : ''}
-<h3>Add a guide</h3><p>Paste its Path of Building code, or the link to a Mobalytics guide.</p>
-<textarea id="guidecode" aria-label="Guide's code or link" placeholder="Paste the code or link here" spellcheck="false"></textarea>
-<div class="row"><button class="main" data-act="guide">Add guide</button></div>
-<h3>Add stages from its page</h3><p>Mobalytics codes hold only one stage. For the others, open a stage on the guide's page, press Ctrl+A, then Ctrl+C, then come back and add it. Repeat for each stage you want.</p>
-<div class="row">${g?.url ? '<button data-act="openguide">Open guide</button>' : ''}<button ${g?.url && !names.length ? 'class="main"' : ''} data-act="stage">Add copied stage</button></div>`;
+${g?.url ? `<h3>${names.length ? 'Update its stages' : 'Get its stages'}</h3><p>${waiting ? 'Waiting for the build file. Download it from the guide\'s page and the app adds every stage.' : 'Open the guide and download its build file. The app picks it up from your Downloads folder.'}</p>
+<div class="row"><button ${names.length ? '' : 'class="main"'} data-act="openguide">Open guide</button><button data-act="stage" title="Copies the guide's own search minimums for the stage that is open. Press Ctrl+A, then Ctrl+C on the page first.">Add copied stage</button></div>` : ''}
+<h3>Add a guide</h3><p>Paste a Mobalytics link or a Path of Building code. You can also drop a downloaded build file anywhere on the app.</p>
+<textarea id="guidecode" aria-label="Guide's link or code" placeholder="Paste the link or code here" spellcheck="false"></textarea>
+<div class="row"><button class="main" data-act="guide">Add guide</button><button data-act="choose">Choose a file</button><input type="file" id="file" accept=".zip,.build" hidden></div>`;
   },
 
   budget: () => `<h2>Budget</h2><p>Rates change daily. Check them before a big purchase. Currency with no rate is not counted.</p>
@@ -338,6 +339,7 @@ const row = () => rows.find((r) => r.slot === S.slot) || rows[0];
 async function loadBuild(asNew) {
   const code = $('#pob').value.trim();
   if (!code) return toast('Paste a Path of Building code first.');
+  if (store.guideUrl(code)) return toast('That is a guide link. Click the guide in the top bar and paste it there.');
   try { core.parseBuild(await core.decodePob(code)); } catch (e) { return toast(e.message); }
   if (asNew) store.addChar(S); else store.clearTicks(S);
   S.pob = code; S.tab = 'gear';
@@ -360,6 +362,38 @@ async function addPage(html, url) {
   toast(`${added}: ${links.length} targets read from the guide`);
 }
 
+/** Open a guide in the browser, then watch Downloads for its build file. */
+let waiting = false;
+async function openGuide() {
+  waiting = true;
+  await window.desktop.awaitBuild(true); // before the page opens, so a quick download is not missed
+  window.open(S.guide.url);
+  if (pop === 'guide') renderPop();
+}
+/** A build file from a guide page: one stage as .build, or all of them in a .zip. */
+async function addFile(name, bytes, quiet = false) {
+  let g = null;
+  try {
+    const files = /\.zip$/i.test(name) ? (await unzip(bytes)).filter((f) => /\.build$/i.test(f.name)) : [{ name, text: async () => new TextDecoder().decode(bytes) }];
+    g = core.guideFromFiles(await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() }))), name);
+  } catch { /* not a guide */ }
+  if (!g) return quiet || toast('No guide found in that file. Download the build file from the guide\'s page.');
+  store.addWhole(S, { ...g, url: store.guideUrl(g.url) });
+  waiting = false; window.desktop.awaitBuild(false);
+  await load(); render();
+  const n = Object.keys(g.variants).length;
+  toast(n === 1 ? 'Guide added with one stage' : `Guide added with ${n} stages. Pick one from the list.`);
+  if (n > 1 && pop !== 'guide') openPop('guide');
+}
+window.desktop.onBuildFile((f) => { if (f) addFile(f.name, f.bytes, true); else { waiting = false; if (pop === 'guide') renderPop(); } });
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', async (e) => {
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  e.preventDefault();
+  addFile(f.name, new Uint8Array(await f.arrayBuffer()));
+});
+
 const acts = {
   pob: () => loadBuild(false),
   newchar: () => loadBuild(true),
@@ -375,8 +409,8 @@ const acts = {
       store.addGuideUrl(S, url);
       $('#guidecode').value = '';
       await load(); render();
-      window.open(url);
-      return toast('Guide opened in your browser. Copy a stage there, then press Add copied stage.');
+      await openGuide();
+      return toast('Guide opened in your browser. Download its build file there.');
     }
     let g;
     try { g = core.guideFromPob(await core.decodePob(text)); } catch (e) { return toast(e.message); }
@@ -385,7 +419,8 @@ const acts = {
     await load(); render();
     toast(!isNew ? `You already have this guide, as ${S.guideName}.` : n === 1 ? 'Guide added. That code holds one gear set, so there is one stage.' : `Guide added with ${n} stages. Pick one from the list.`);
   },
-  openguide() { window.open(S.guide.url); },
+  openguide: openGuide,
+  choose() { $('#file').click(); },
   async stage() {
     const c = await window.desktop.copied().catch(() => null);
     return c ? addPage(`${c.html}\n${c.text}`, c.url) : toast('The clipboard could not be read. Press Ctrl+V here instead.');
@@ -461,6 +496,7 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset;
+  if (t.id === 'file') { const f = t.files[0]; if (f) addFile(f.name, new Uint8Array(await f.arrayBuffer())); return; }
   if (t.id === 'fbkind') { fb.kind = t.value; return; }
   const n = Math.max(0, +t.value || 0);
   if (t.id === 'variant') { S.variant = t.value; await load(); }
