@@ -28,5 +28,6 @@ The first run downloads Electron.
 
 - `src/core.js`: decoding, scoring and planning, with no interface code
 - `src/app.js`: the interface
-- `main.cjs`: the window, allowed links and screenshot number reading
+- `main.cjs`: the window and allowed links
+- `ocr.cjs`: reads numbers from screenshots
 - `npm test`: runs the core tests

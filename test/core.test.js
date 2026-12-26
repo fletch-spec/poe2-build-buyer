@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../src/core.js';
 import { samplePob, guide } from '../src/sample.js';
+import { readNumber, stop } from '../ocr.cjs';
+import { readFileSync } from 'node:fs';
 
 const build = c.parseBuild(await c.decodePob(samplePob));
 const rowsFor = (v) => c.assign(build, c.targetsFrom(guide.variants[v]));
@@ -68,4 +70,18 @@ test('plan respects budget and refuses to break resistances', () => {
   assert.equal(c.plan(build, rows, cand, 5, { ex: 300 }).picks.length, 0);
   assert.equal(c.toDiv({ amount: 600, currency: 'ex' }, { ex: 300 }), 2);
   assert.ok(Number.isNaN(c.toDiv({ amount: 5, currency: 'chaos' }, { ex: 300 })));
+});
+// 22 numbers from a real currency tab, each boxed tightly and loosely.
+test('reads real stack numbers', async () => {
+  const wrong = [];
+  try {
+    for (const { number, width, height, rgb } of JSON.parse(readFileSync(new URL('./stack-numbers.json', import.meta.url)))) {
+      const px = Buffer.from(rgb, 'base64'), rgba = new Uint8Array(width * height * 4).fill(255);
+      for (let i = 0; i < width * height; i++) rgba.set(px.subarray(i * 3, i * 3 + 3), i * 4);
+      const d = c.cleanDigits(rgba, width, height);
+      const { text } = await readNumber(Buffer.concat([Buffer.from(`P5\n${d.width} ${d.height}\n255\n`), d.gray]));
+      if (text !== String(number) || d.digits !== text.length) wrong.push(`${number} read as ${text}, ${d.digits} digits`);
+    }
+  } finally { await stop(); }
+  assert.deepEqual(wrong, []);
 });

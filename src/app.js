@@ -80,7 +80,7 @@ const setupView = () => `<div class="setup">
 
 let boxCur = 'div';
 let found = null;
-const foundView = () => !found ? '' : `<div class="panel"><h3>Check these before using them</h3><div class="row">${Object.entries(found).map(([c, f]) => `<label>${CUR[c]} <input type="number" min="0" data-found="${c}" value="${esc(f.text)}"></label>${f.text === '' ? '<span class="bad">Not readable. Type it in.</span>' : f.confidence < 75 ? '<span class="warn">Unsure</span>' : ''}`).join('')}<button class="main" data-act="usefound">Use as budget</button></div></div>`;
+const foundView = () => !found ? '' : `<div class="panel"><h3>Check these before using them</h3><div class="row">${Object.entries(found).map(([c, f]) => `<label>${CUR[c]} <input type="number" min="0" data-found="${c}" value="${esc(f.text)}"></label>${f.text === '' ? '<span class="bad">Not readable. Type it in.</span>' : f.unsure ? '<span class="warn">Unsure</span>' : ''}`).join('')}<button class="main" data-act="usefound">Use as budget</button></div></div>`;
 
 function drawShot(live) {
   const c = $('#shot'); if (!c) return;
@@ -92,18 +92,17 @@ function drawShot(live) {
     g.font = `600 ${lw * 7}px sans-serif`; g.fillStyle = '#ec8a4b'; g.fillText(CUR[k], b.x * c.width, b.y * c.height - lw * 2);
   }
 }
-/** Enlarge the box and turn bright digits into black on white. */
+/** Cut out one box and clean it up for reading. */
 function crop(b) {
-  const w = Math.max(1, b.w * shot.width), h = Math.max(1, b.h * shot.height), k = Math.max(1, 64 / h), pad = 24;
-  const c = document.createElement('canvas'); c.width = w * k + pad * 2; c.height = h * k + pad * 2;
-  const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
-  g.drawImage(shot, b.x * shot.width, b.y * shot.height, w, h, pad, pad, w * k, h * k);
-  const d = g.getImageData(0, 0, c.width, c.height);
-  let max = 0; const lum = (i) => Math.min(d.data[i], d.data[i + 1], d.data[i + 2]);
-  for (let i = 0; i < d.data.length; i += 4) max = Math.max(max, lum(i));
-  for (let i = 0; i < d.data.length; i += 4) { const v = lum(i) > max * 0.62 ? 0 : 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; }
+  const w = Math.max(1, Math.round(b.w * shot.width)), h = Math.max(1, Math.round(b.h * shot.height));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.drawImage(shot, Math.round(b.x * shot.width), Math.round(b.y * shot.height), w, h, 0, 0, w, h);
+  const out = core.cleanDigits(g.getImageData(0, 0, w, h).data, w, h);
+  c.width = out.width; c.height = out.height;
+  const d = g.createImageData(out.width, out.height);
+  out.gray.forEach((v, i) => { d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = v; d.data[i * 4 + 3] = 255; });
   g.putImageData(d, 0, 0);
-  return c.toDataURL('image/png');
+  return { png: c.toDataURL('image/png'), digits: out.digits };
 }
 
 /* ---------- gear ---------- */
@@ -191,7 +190,7 @@ const acts = {
   noshot() { shot = null; found = null; render(); },
   async read() {
     found = {};
-    try { for (const c of Object.keys(S.boxes)) found[c] = await window.desktop.readNumber(crop(S.boxes[c])); } catch { found = null; toast('Reading failed. Type the amounts in the budget boxes instead.'); }
+    try { for (const c of Object.keys(S.boxes)) { const { png, digits } = crop(S.boxes[c]), r = await window.desktop.readNumber(png); found[c] = { ...r, unsure: r.confidence < 75 || r.text.length !== digits }; } } catch { found = null; toast('Reading failed. Type the amounts in the budget boxes instead.'); }
     render();
   },
   usefound() { document.querySelectorAll('[data-found]').forEach((i) => { if (i.value !== '') S.money[i.dataset.found] = +i.value; }); found = null; render(); toast('Budget updated'); },

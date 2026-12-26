@@ -372,3 +372,50 @@ export function plan(build, rows, candidates, budget, rates, maxNodes = 400000) 
   const final = Object.fromEntries(top.picks.map((p) => [p.slot, p.c.item]));
   return { ...top, complete: nodes <= maxNodes, check: check(build, final) };
 }
+
+/* ---------- screenshot numbers ---------- */
+/**
+ * Turn a small RGBA crop into black digits on white. Stack numbers are white, so colour counts against a pixel.
+ * Short specks of item art are dropped, and digits are spaced out because "11" otherwise reads as "1".
+ */
+export function cleanDigits(rgba, w, h, { height = 64, pad = 24, gap = 14 } = {}) {
+  const white = new Float32Array(w * h);
+  for (let i = 0; i < white.length; i++) {
+    const [r, g, b] = [rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]];
+    const lo = Math.min(r, g, b);
+    white[i] = Math.max(0, 2 * lo - Math.max(r, g, b));
+  }
+  const k = Math.max(1, height / h), W = Math.round(w * k), H = Math.round(h * k);
+  const big = new Float32Array(W * H);
+  let max = 0;
+  const src = (v, n) => { const p = Math.min(n - 1, Math.max(0, (v + 0.5) / k - 0.5)), a = Math.floor(p); return [a, Math.min(n - 1, a + 1), p - a]; };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const [x0, x1, fx] = src(x, w), [y0, y1, fy] = src(y, h);
+    const v = (white[y0 * w + x0] * (1 - fx) + white[y0 * w + x1] * fx) * (1 - fy) + (white[y1 * w + x0] * (1 - fx) + white[y1 * w + x1] * fx) * fy;
+    big[y * W + x] = v;
+    max = Math.max(max, v);
+  }
+  const seen = new Uint8Array(W * H);
+  const blobs = [];
+  const lit = (i) => big[i] > max * 0.62 && !seen[i];
+  for (let i = 0; i < big.length; i++) if (lit(i)) {
+    const px = [i];
+    seen[i] = 1;
+    let left = W, top = H, bottom = 0;
+    for (let n = 0; n < px.length; n++) {
+      const x = px[n] % W, y = Math.floor(px[n] / W);
+      left = Math.min(left, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+      for (let Y = Math.max(0, y - 1); Y <= Math.min(H - 1, y + 1); Y++) for (let X = Math.max(0, x - 1); X <= Math.min(W - 1, x + 1); X++) {
+        const j = Y * W + X;
+        if (lit(j)) { seen[j] = 1; px.push(j); }
+      }
+    }
+    blobs.push({ px, left, tall: bottom - top + 1 });
+  }
+  const tallest = Math.max(0, ...blobs.map((b) => b.tall));
+  const digits = blobs.filter((b) => b.tall >= tallest / 2).sort((a, b) => a.left - b.left);
+  const width = W + pad * 2 + gap * Math.max(0, digits.length - 1), out = H + pad * 2;
+  const gray = new Uint8Array(width * out).fill(255);
+  digits.forEach((b, n) => b.px.forEach((i) => { gray[(Math.floor(i / W) + pad) * width + pad + n * gap + (i % W)] = 0; }));
+  return { gray, width, height: out, digits: digits.length };
+}
