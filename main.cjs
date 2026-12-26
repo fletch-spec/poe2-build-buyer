@@ -1,8 +1,9 @@
 const { app, BrowserWindow, shell, ipcMain, Menu } = require('electron');
 const path = require('node:path');
 const { readNumber } = require('./ocr.cjs');
+const trade = require('./trade.cjs');
 
-// Only the official trade site and the guide page may open, always in the normal browser.
+// Links that may open in the normal browser.
 const ALLOWED = new Set(['pathofexile2.com', 'www.pathofexile2.com', 'www.pathofexile.com', 'pathofexile.com', 'mobalytics.gg', 'poe.ninja']);
 const open = (url) => {
   try {
@@ -28,6 +29,7 @@ app.whenReady().then(() => {
   });
   win.webContents.setWindowOpenHandler(({ url }) => { open(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  trade.attach(win, open);
   win.loadFile(path.join(__dirname, 'index.html'));
 });
 app.on('window-all-closed', () => app.quit());

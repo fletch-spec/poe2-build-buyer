@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as c from '../src/core.js';
 import { samplePob, guide } from '../src/sample.js';
 import { readNumber, stop } from '../ocr.cjs';
+import { iconFor } from '../src/icons.js';
 import { readFileSync } from 'node:fs';
 
 const build = c.parseBuild(await c.decodePob(samplePob));
@@ -84,4 +85,13 @@ test('reads real stack numbers', async () => {
     }
   } finally { await stop(); }
   assert.deepEqual(wrong, []);
+});
+test('finds item pictures by name, base, or the base inside a magic name', () => {
+  const file = (slot) => iconFor(build.slots[slot]).split('/').pop();
+  assert.equal(file('Belt'), 'Mageblood.png');
+  assert.equal(file('Charm 2'), 'ThawingCharm.png');
+  assert.equal(file('Flask 1'), 'FlaskLife08.png');
+  assert.match(iconFor(build.slots.Boots), /^https:\/\/web\.poecdn\.com\//);
+  assert.equal(iconFor({ rarity: 'UNIQUE', name: 'Not A Real Item', base: 'Solar Amulet' }), ''); // never show the wrong item
+  assert.equal(iconFor(undefined), '');
 });

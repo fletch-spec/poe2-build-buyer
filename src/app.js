@@ -1,5 +1,6 @@
 import * as core from './core.js';
 import { samplePob, guide as preset } from './sample.js';
+import { iconFor } from './icons.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -12,7 +13,7 @@ const SHARE = { Amulet: 0.25, Gloves: 0.15, 'Ring 1': 0.15, 'Body Armour': 0.15,
 const S = {
   pob: samplePob, guideName: preset.name, variants: preset.variants, league: preset.league, variant: 'Oro Sacrifice Budget',
   money: { div: 100, ex: 0, chaos: 0 }, rates: { ex: 300, chaos: 0 }, reserve: 6,
-  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '',
+  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45,
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
 let saveFailed = false;
@@ -111,17 +112,22 @@ const PLACE = {
   'Weapon 1': '1/1/4/2', Helmet: '1/3/2/4', 'Weapon 2': '1/5/4/6', 'Body Armour': '2/3/4/4', Amulet: '2/4/3/5', 'Ring 1': '3/2/4/3', 'Ring 2': '3/4/4/5',
   Gloves: '4/1/5/3', Belt: '4/3/5/4', Boots: '4/4/5/6', 'Flask 1': '5/1/6/2', 'Charm 1': '5/2/6/3', 'Charm 2': '5/3/6/4', 'Charm 3': '5/4/6/5', 'Flask 2': '5/5/6/6',
 };
+/** The item's picture with its name below. Without a picture, the slot and name stand alone. */
+function faceView(slot, item) {
+  const src = iconFor(item);
+  return `${src ? `<img src="${esc(src)}" alt="" draggable="false">` : ''}<small class="where">${esc(slot)}</small><span class="name ${esc(item?.rarity || 'dim')}">${esc(item?.name || 'Empty')}</span>`;
+}
 function slotView(x, current) {
   const n = S.cands.filter((c) => c.slot === x.slot).length, full = x.score >= 0.999, held = kept(x);
-  return `<button class="slot ${held ? 'held' : 'todo'}" data-slot="${esc(x.slot)}" aria-current="${current}" title="${esc(x.item?.name || 'Empty')}" style="grid-area:${PLACE[x.slot] || 'auto'}"><small>${esc(x.slot)}</small>
-<span class="name ${esc(x.item?.rarity || 'dim')}">${esc(x.item?.name || 'Empty')}</span><small class="${full ? 'ok' : ''}">${held && !full ? 'keeping' : pct(x.score)}${n ? `, ${n} listed` : ''}</small><span class="bar ${full ? 'full' : ''}"><i style="width:${pct(x.score)}"></i></span></button>`;
+  return `<button class="slot ${held ? 'held' : 'todo'}" data-slot="${esc(x.slot)}" aria-current="${current}" title="${esc(`${x.slot}: ${x.item?.name || 'Empty'}`)}" style="grid-area:${PLACE[x.slot] || 'auto'}"><small class="${full ? 'ok' : ''}">${held && !full ? 'keeping' : pct(x.score)}${n ? `, ${n} listed` : ''}</small>
+${faceView(x.slot, x.item)}<span class="bar ${full ? 'full' : ''}"><i style="width:${pct(x.score)}"></i></span></button>`;
 }
 function gearView() {
   if (!build || !rows.length) return '<div class="empty"><h2>Load a build and a guide first</h2><button class="main" data-tab="setup">Open setup</button></div>';
   const r = rows.find((x) => x.slot === S.slot) || rows[0], extra = rows.filter((x) => !PLACE[x.slot]).sort((a, b) => a.slot.localeCompare(b.slot, 'en', { numeric: true }));
   return `<div class="gear"><div class="slots"><div class="doll">${Object.keys(PLACE).map((p) => {
     const x = rows.find((y) => y.slot === p), it = build.slots[p];
-    return x ? slotView(x, x === r) : `<div class="slot none" style="grid-area:${PLACE[p]}"><small>${p}</small><span class="name ${esc(it?.rarity || 'dim')}">${esc(it?.name || 'Empty')}</span><small>not in guide</small></div>`;
+    return x ? slotView(x, x === r) : `<div class="slot none" title="${esc(`${p}: ${it?.name || 'Empty'}`)}" style="grid-area:${PLACE[p]}"><small>not in guide</small>${faceView(p, it)}</div>`;
   }).join('')}</div>${extra.length ? `<div class="more">${extra.map((x) => slotView(x, x === r)).join('')}</div>` : ''}</div><div class="detail">${detailView(r)}</div></div>`;
 }
 const wants = (t) => t.name || t.type || `${/^(Gloves|Boots)$/.test(t.group) ? '' : 'a '}${/Flask/.test(t.group) ? 'magic' : 'rare'} ${/^Weapon/.test(t.group) ? (t.group === 'Weapon 1' ? 'weapon' : 'off-hand') : t.group.toLowerCase()}`;
@@ -130,7 +136,7 @@ const searchOf = (r) => (search[r.slot] ??= { stats: r.target.stats.map((s) => (
 function detailView(r) {
   const s = searchOf(r), on = s.stats.filter((x) => x.on).length, why = usedIn(r.item).filter((v) => v !== S.variant);
   const cands = S.cands.filter((c) => c.slot === r.slot);
-  return `<div class="head"><div><h2>${esc(r.slot)}: guide wants ${esc(wants(r.target))}</h2>
+  return `<div class="head">${iconFor(r.item) ? `<img src="${esc(iconFor(r.item))}" alt="">` : ''}<div><h2>${esc(r.slot)}: guide wants ${esc(wants(r.target))}</h2>
 <p class="dim">Worn now: <span class="${esc(r.item?.rarity || '')}">${esc(r.item?.name || 'nothing')}</span>${r.mirrored && r.eff ? `, which copies ${esc(r.eff.name)}` : ''}</p>
 ${why.length && r.score < 1 ? `<p class="ok">This item is the target in ${esc(why.join(' and '))}, so replacing it would be a step back.</p>` : ''}
 ${r.target.guessed ? '<p class="warn">Slot guessed from the guide\'s order. This unique is not in the item data yet.</p>' : ''}</div>
@@ -142,7 +148,7 @@ ${r.target.stats.length ? `<div class="scroll"><table><thead><tr><th>Search</th>
 <div class="panel"><div class="row"><label>Most to pay (div) <input type="number" min="0" step="any" id="cap" value="${capFor(r.slot)}"></label>
 ${r.target.stats.length > 1 ? `<label>Match <select id="need">${Array.from({ length: on }, (_, i) => on - i).map((n) => `<option value="${n}" ${n === Math.min(s.need, on) ? 'selected' : ''}>${n === on ? `all ${on}` : `any ${n} of ${on}`}</option>`).join('')}</select></label>
 <label>Minimums at <input type="range" id="loosen" min="0.5" max="1" step="0.05" value="${s.loosen}"><output class="num">${pct(s.loosen)}</output></label>` : ''}</div>
-<div class="row"><button class="main" data-act="search">Search trade site</button><span class="dim">Opens in your browser. Too few results? Match fewer stats or lower the minimums.</span></div></div>
+<div class="row"><button class="main" data-act="search">Search trade site</button><span class="dim">Too few results? Match fewer stats or lower the minimums.</span></div></div>
 <div class="panel"><h3>Add listings</h3><textarea id="listing" aria-label="Copied item text" placeholder="Paste copied item text here. You can paste several items at once." spellcheck="false"></textarea>
 <div class="row"><label>Price <input type="number" min="0" step="any" id="price"></label><select id="cur" aria-label="Currency">${Object.keys(CUR).map((c) => `<option value="${c}">${CUR[c]}</option>`).join('')}</select><button data-act="add">Add to ${esc(r.slot)}</button></div></div>
 ${cands.length ? candTable(cands, r) : ''}`;
@@ -174,6 +180,41 @@ ${todo.length ? `<div><h2>Slots with no listings</h2><div class="scroll"><table>
 <p class="dim">Match counts how many guide stats an item meets. It does not calculate damage. Percentage bonuses, runes you would add and set effects are not simulated. Not affiliated with or endorsed by Grinding Gear Games.</p></div>`;
 }
 
+/* ---------- trade pane ---------- */
+// The page itself is drawn by the main process on top of #tradebox, so its position is sent over whenever it moves.
+const setSplit = (v) => { S.split = Math.min(0.7, Math.max(0.25, v)); document.documentElement.style.setProperty('--split', S.split * 100 + 'vw'); };
+let dragging = false; // hidden while dragging, so it cannot swallow the pointer
+const placeTrade = () => {
+  if ($('#trade').hidden) return;
+  const { x, y, width, height } = $('#tradebox').getBoundingClientRect();
+  window.desktop.tradeBounds(dragging ? null : { x, y, width, height });
+};
+new ResizeObserver(placeTrade).observe($('#tradebox'));
+addEventListener('resize', placeTrade);
+async function openTrade(url) {
+  $('#trade').hidden = $('#split').hidden = false;
+  document.body.classList.add('trading');
+  $('#tradehost').textContent = 'Loading';
+  await window.desktop.tradeOpen(url);
+  placeTrade();
+  $('#listing')?.closest('.panel').scrollIntoView({ block: 'nearest' });
+}
+function closeTrade() {
+  $('#trade').hidden = $('#split').hidden = true;
+  document.body.classList.remove('trading');
+  window.desktop.tradeDo('close');
+}
+window.desktop.onTradeState((s) => {
+  $('#tradehost').textContent = s.loading ? `Loading ${s.host}` : s.host;
+  $('#tradehost').title = s.title;
+  $('[data-trade=back]').disabled = !s.back; $('[data-trade=forward]').disabled = !s.forward;
+});
+$('#split').addEventListener('pointerdown', (e) => { e.target.setPointerCapture(e.pointerId); dragging = true; placeTrade(); });
+$('#split').addEventListener('pointermove', (e) => { if (dragging) setSplit(e.clientX / innerWidth); });
+$('#split').addEventListener('lostpointercapture', () => { dragging = false; placeTrade(); save(); });
+$('#split').addEventListener('keydown', (e) => { const step = { ArrowLeft: -0.02, ArrowRight: 0.02 }[e.key]; if (step) { setSplit(S.split + step); save(); } });
+setSplit(S.split);
+
 /* ---------- actions ---------- */
 const row = () => rows.find((r) => r.slot === S.slot) || rows[0];
 const acts = {
@@ -185,7 +226,7 @@ const acts = {
   async preset() { Object.assign(S, { variants: preset.variants, guideName: preset.name, league: preset.league, variant: 'Oro Sacrifice Budget', cands: [], keep: {}, caps: {} }); await load(); render(); },
   async search() {
     const r = row(), s = searchOf(r);
-    window.open(await core.tradeUrl(core.buildSearch(r.target, { stats: s.stats, loosen: s.loosen, need: s.need, cap: capFor(r.slot) }), S.league));
+    await openTrade(await core.tradeUrl(core.buildSearch(r.target, { stats: s.stats, loosen: s.loosen, need: s.need, cap: capFor(r.slot) }), S.league));
   },
   add() {
     const text = $('#listing').value, price = $('#price').value, r = row();
@@ -207,6 +248,7 @@ const acts = {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
+  if (d.trade) { if (d.trade === 'close') closeTrade(); else window.desktop.tradeDo(d.trade); return; }
   if (d.tab) { S.tab = d.tab; render(); $('main').scrollTop = 0; }
   else if (d.slot) { S.slot = d.slot; S.tab = 'gear'; render(); $('.detail').scrollTop = 0; }
   else if (d.del) { S.cands = S.cands.filter((c) => c.id !== +d.del); render(); }
