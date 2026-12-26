@@ -275,20 +275,23 @@ ${extra.length ? `<div class="more">${extra.map((x) => slotView(x.slot, x, x ===
 <p class="key"><span class="held"></span>Keep <span class="todo"></span>Upgrade <span class="listed">2</span>Listings added</p></div><div class="detail">${detailView(r)}</div></div>`;
 }
 const wants = (t) => t.name || t.type || `${/^(Gloves|Boots)$/.test(t.group) ? '' : 'a '}${/Flask/.test(t.group) ? 'magic' : 'rare'} ${/^Weapon/.test(t.group) ? (t.group === 'Weapon 1' ? 'weapon' : 'off-hand') : t.group.toLowerCase()}`;
-const searchOf = (r) => (search[r.slot] ??= (() => { const stats = r.target.stats.map((s) => ({ ...s, on: s.w !== 0 })); return { stats, ...startAt(r.target.copied, stats.filter((s) => s.on).length) }; })());
+const searchOf = (r) => (search[r.slot] ??= (() => { const stats = r.target.stats.map((s) => ({ ...s, on: s.w !== 0 })); return { stats, loosen: 1, need: startNeed(ticked(stats)) }; })());
+const ticked = (stats) => stats.filter((x) => x.on).length;
+/** A search starts by allowing one stat to be missing. With one or two stats that would match nearly anything, so those need all. */
+const startNeed = (n) => (n > 2 ? n - 1 : n);
+/** Tick or untick a stat. The number to match follows, unless the player picked their own. */
+function tickStat(s, x, on) {
+  const own = s.need !== startNeed(ticked(s.stats));
+  x.on = on;
+  const n = ticked(s.stats);
+  s.need = own ? Math.max(1, Math.min(s.need, n)) : startNeed(n);
+}
 const LEVELS = [[2, 'High'], [1, 'Normal'], [0.5, 'Low'], [0, 'Ignore']];
 /** A stat matters the same in every slot. One that is ignored is left out of searches too. */
 function reweigh(ids) {
   rows = core.weigh(rows, S.weights);
-  for (const s of Object.values(search)) for (const x of s.stats) if (ids.includes(x.id) && x.on !== (S.weights[x.id] !== 0)) {
-    const all = s.need >= s.stats.filter((y) => y.on).length;
-    x.on = !x.on;
-    const on = s.stats.filter((y) => y.on).length;
-    s.need = all ? on : Math.max(1, Math.min(s.need, on));
-  }
+  for (const s of Object.values(search)) for (const x of s.stats) if (ids.includes(x.id) && x.on !== (S.weights[x.id] !== 0)) tickStat(s, x, !x.on);
 }
-/** A copied build asks for one exact item, so its searches start looser than a guide's own minimums. */
-const startAt = (copied, n) => (copied ? { loosen: 0.8, need: n > 4 ? n - 2 : n > 2 ? n - 1 : n } : { loosen: 1, need: n });
 
 const weightView = (x, i) => { const w = S.weights[x.id] ?? 1; return `<select data-weight="${i}" class="${w === 1 ? 'even' : ''}" aria-label="Importance of ${esc(x.label)}">${LEVELS.map(([v, t]) => `<option value="${v}" ${v === w ? 'selected' : ''}>${t}</option>`).join('')}</select>`; };
 function detailView(r) {
@@ -609,7 +612,7 @@ document.addEventListener('change', async (e) => {
   else if (t.id === 'cap') S.caps[row().slot] = n;
   else if (d.price) S.cands.find((c) => c.id === +d.price).price.amount = t.value === '' ? null : n;
   else if (d.cur) S.cands.find((c) => c.id === +d.cur).price.currency = t.value;
-  else if (d.on) { const s = searchOf(row()); s.stats[d.on].on = t.checked; s.need = s.stats.filter((x) => x.on).length; }
+  else if (d.on) { const s = searchOf(row()); tickStat(s, s.stats[d.on], t.checked); }
   else if (d.weight) { const { id } = row().target.stats[d.weight]; store.setWeight(S, id, +t.value); reweigh([id]); }
   else if (d.min) searchOf(row()).stats[d.min].min = +t.value || 0;
   else if (t.id === 'need') searchOf(row()).need = +t.value;
