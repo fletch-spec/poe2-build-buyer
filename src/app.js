@@ -87,7 +87,7 @@ ${names.length ? `<div class="row"><label>Stage <select id="variant">${names.map
 ${g?.url ? `<div class="row"><button data-act="openguide">Open its page</button><button data-act="stage" title="For the guide's own search minimums: open a stage on its page, press Ctrl+A, then Ctrl+C, then press this.">Add copied stage</button></div>` : ''}
 <h3>Add a guide</h3><p>Download a guide's build file from Mobalytics. The app finds it in your Downloads folder and adds every stage. You can also drop the file on the app.</p>
 <div class="row"><button class="main" data-act="browse">Browse guides</button><button data-act="choose">Choose a file</button><input type="file" id="file" accept=".zip,.build" hidden></div>
-<p class="links">For another browser: ${buildsLink}</p>
+<p class="links">Build list: ${buildsLink}</p>
 <h3>Or paste a code</h3>
 <textarea id="guidecode" aria-label="Guide's Path of Building code" placeholder="Paste a Path of Building code here" spellcheck="false"></textarea>
 <div class="row"><button data-act="guide">Add from code</button></div>`;
