@@ -43,4 +43,4 @@ This writes `dist/Build-Buyer-Setup-<version>.exe`. Raise `version` in `package.
 - `trade.cjs`: the trade pane. The sign-in is kept between runs, encrypted for your Windows account
 - `scripts/icons.mjs`: regenerates `src/icondata.js`, the list of picture addresses
 - `ocr.cjs`: reads numbers from screenshots
-- `npm test`: runs the core tests. `test/sample-build.js` holds a friend's build and never ships with the app. Remove it from the files and the git history before this repository goes public
+- `npm test`: runs the core tests. `test/sample-build.js` holds a friend's build, shared with their permission. It never ships with the app
