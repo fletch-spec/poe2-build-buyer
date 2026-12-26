@@ -37,6 +37,15 @@ export async function encodeSearch(query) {
   for (const b of z) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+/** Exalted and chaos per divine for one league, from poe2scout's league list. Null when the league has no usable rate. */
+export function readRates(leagues, league) {
+  const l = Array.isArray(leagues) && leagues.find((x) => x?.Value === league);
+  if (!l || !(l.DivinePrice > 0)) return null;
+  const tidy = (n) => (n >= 100 ? Math.round(n) : +n.toPrecision(3));
+  // The service answers exactly 50 when it has no chaos price, so that one is not a real rate.
+  return { ex: tidy(l.DivinePrice), chaos: l.ChaosDivinePrice > 0 && l.ChaosDivinePrice !== 50 ? tidy(l.ChaosDivinePrice) : 0 };
+}
+
 export const tradeUrl = async (query, league) =>
   `https://pathofexile2.com/trade/search/poe2/${encodeURIComponent(league)}/${await encodeSearch(query)}`;
 

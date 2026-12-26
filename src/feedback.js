@@ -22,12 +22,9 @@ export function describe(el, { screen, slot }) {
 }
 export const refLabel = (r) => [...new Set([r.screen, r.slot, r.area, r.text].filter(Boolean))].join(' › ');
 
-export const feedbackFile = ({ version, from, notes, now = new Date() }) => ({
-  app: 'Build Buyer', format: 1, version, from: from.trim(), savedAt: now.toISOString(), notes,
-});
-/** Local date, so the name matches the player's day. */
-export const feedbackName = (from, now = new Date()) => {
-  const who = from.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-  return `build-buyer-feedback-${who ? who + '-' : ''}${day}.json`;
+export const feedbackFile = ({ version, notes, now = new Date() }) => ({ app: 'Build Buyer', format: 1, version, savedAt: now.toISOString(), notes });
+/** Local date and time, so files from several people rarely share a name. */
+export const feedbackName = (now = new Date()) => {
+  const two = (n) => String(n).padStart(2, '0');
+  return `build-buyer-feedback-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.json`;
 };

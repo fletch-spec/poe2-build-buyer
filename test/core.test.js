@@ -96,12 +96,17 @@ test('finds item pictures by name, base, or the base inside a magic name', () =>
   assert.equal(iconFor({ rarity: 'UNIQUE', name: 'Not A Real Item', base: 'Solar Amulet' }), ''); // never show the wrong item
   assert.equal(iconFor(undefined), '');
 });
-test('feedback files carry the notes and a tidy name', () => {
-  const now = new Date(2026, 11, 26, 9);
-  assert.equal(feedbackName(' Sam P! ', now), 'build-buyer-feedback-sam-p-2026-12-26.json');
-  assert.equal(feedbackName('', now), 'build-buyer-feedback-2026-12-26.json');
-  assert.equal(feedbackName('../../x', now), 'build-buyer-feedback-x-2026-12-26.json');
+test('feedback files carry the notes and a dated name', () => {
+  const now = new Date(2026, 11, 26, 9, 5);
+  assert.equal(feedbackName(now), 'build-buyer-feedback-2026-12-26-0905.json');
   assert.equal(refLabel({ screen: 'Gear', slot: 'Boots', area: undefined, text: 'Boots' }), 'Gear › Boots');
-  const f = feedbackFile({ version: '0.1.0', from: ' Sam ', notes: [{ id: 'a', text: 'hi' }], now });
-  assert.deepEqual([f.app, f.version, f.from, f.notes.length], ['Build Buyer', '0.1.0', 'Sam', 1]);
+  const f = feedbackFile({ version: '0.1.0', notes: [{ id: 'a', text: 'hi' }], now });
+  assert.deepEqual(Object.keys(f), ['app', 'format', 'version', 'savedAt', 'notes']);
+});
+test('rates come from the matching league only', () => {
+  const list = [{ Value: 'Standard', DivinePrice: 100, ChaosDivinePrice: 9 }, { Value: 'New', DivinePrice: 352.69, ChaosDivinePrice: 2.5744 }, { Value: 'NoChaos', DivinePrice: 80.04, ChaosDivinePrice: 50 }, { Value: 'Empty', DivinePrice: 0, ChaosDivinePrice: 0 }];
+  assert.deepEqual(c.readRates(list, 'New'), { ex: 353, chaos: 2.57 });
+  assert.deepEqual(c.readRates(list, 'NoChaos'), { ex: 80, chaos: 0 });
+  for (const l of ['Empty', 'Missing']) assert.equal(c.readRates(list, l), null);
+  assert.equal(c.readRates(null, 'New'), null);
 });

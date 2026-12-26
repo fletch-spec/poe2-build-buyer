@@ -14,7 +14,7 @@ const SHARE = { Amulet: 0.25, Gloves: 0.15, 'Ring 1': 0.15, 'Body Armour': 0.15,
 const S = {
   pob: samplePob, guideName: preset.name, variants: preset.variants, league: preset.league, variant: 'Oro Sacrifice Budget',
   money: { div: 100, ex: 0, chaos: 0 }, rates: { ex: 300, chaos: 0 }, reserve: 6,
-  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], from: '',
+  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], synced: null,
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
 if (S.tab === 'setup') S.tab = 'gear'; // setup was a tab once
@@ -73,7 +73,8 @@ const POPS = {
   budget: () => `<h2>Budget</h2><p>Rates change daily. Check them before a big purchase. Currency with no rate is not counted.</p>
 <div class="fields">${['ex', 'chaos'].map((c) => `<label>${CUR[c]} <input id="money-${c}" type="number" min="0" step="any" data-money="${c}" value="${esc(S.money[c])}"></label>
 <label>${CUR[c]} per divine <input id="rate-${c}" type="number" min="0" step="any" data-rate="${c}" value="${esc(S.rates[c] || '')}"></label>`).join('')}
-<label>Hold back (div) <input type="number" min="0" step="any" id="reserve" value="${esc(S.reserve)}"></label></div>
+<label>Hold back (div) <input type="number" min="0" step="any" id="reserve" value="${esc(S.reserve)}"></label><button data-act="rates" ${syncing ? 'disabled' : ''}>${syncing ? 'Syncing' : 'Sync rates'}</button></div>
+${S.synced ? `<p>Rates for ${esc(S.synced.league)} from poe2scout.com, ${esc(new Date(S.synced.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}.</p>` : ''}
 <h3>Read it from a screenshot</h3>
 ${shot ? `<p>Drag a tight box around each stack number. The boxes are remembered for next time.</p>
 <div class="row"><label>Box for <select id="boxcur">${Object.keys(CUR).map((c) => `<option value="${c}" ${c === boxCur ? 'selected' : ''}>${CUR[c]}${S.boxes[c] ? ' (set)' : ''}</option>`).join('')}</select></label>
@@ -87,10 +88,11 @@ ${fb.ref ? `<p class="about">About: <b>${esc(refLabel(fb.ref))}</b> <button clas
 <textarea id="fbtext" aria-label="Your note" placeholder="What happened, or what would you like?">${esc(fb.text)}</textarea>
 <div class="row"><button data-act="note">Add note</button></div>
 ${S.notes.length ? `<div class="notes">${S.notes.map((n) => `<div><div><b>${esc(n.kind)}</b> ${esc(n.text)}${n.where ? `<small>${esc(refLabel(n.where))}</small>` : ''}</div><button class="link" data-note="${esc(n.id)}">Remove</button></div>`).join('')}</div>` : ''}
-<div class="row"><label>Your name <input id="fbname" value="${esc(S.from)}" maxlength="40"></label><button class="main" data-act="savenotes">Save file</button></div>
-<p>This saves your notes as one file for you to send on. Nothing is sent for you. It holds your name, notes, what you pointed at, and which build and guide were open.</p>`,
+<div class="row"><button class="main" data-act="export">Export</button></div>
+<p>Export saves the list as one file for you to send on. Nothing is sent for you. It holds your notes, what you pointed at, and which build and guide were open.</p>`,
 };
 const fb = { text: '', kind: 'Problem', ref: null };
+let syncing = false;
 let pop = '';
 let popAt = null; // where a right-click opened it; otherwise it hangs from its button
 
@@ -320,6 +322,20 @@ const acts = {
     for (const item of items) S.cands.push({ id: ++id, slot: r.slot, item, price: item.price || { amount: +price, currency: $('#cur').value } });
     render(); toast(`${items.length} added to ${r.slot}`);
   },
+  async rates() {
+    if (syncing) return;
+    syncing = true; renderPop();
+    const league = S.league, all = await window.desktop.rates().catch(() => null), got = core.readRates(all, league);
+    syncing = false;
+    if (got) {
+      S.rates.ex = got.ex;
+      if (got.chaos) S.rates.chaos = got.chaos;
+      S.synced = { at: Date.now(), league };
+    }
+    save(); render();
+    if (pop === 'budget') $('[data-act=rates]').focus({ preventScroll: true });
+    toast(!all ? 'Could not reach poe2scout.com. Your rates are unchanged.' : !got ? `poe2scout.com has no rates for ${league}. Your rates are unchanged.` : got.chaos ? 'Rates updated' : 'Exalted rate updated. There is no chaos rate for this league yet.');
+  },
   unref() { fb.ref = null; document.querySelector('.marked')?.classList.remove('marked'); renderPop(); },
   note() {
     if (!fb.text.trim()) return toast('Write a note first.');
@@ -327,11 +343,10 @@ const acts = {
     fb.text = ''; fb.ref = null;
     save(); renderPop(); $('#fbtext').focus();
   },
-  async savenotes() {
-    S.from = $('#fbname').value;
+  async export() {
     if (fb.text.trim()) acts.note();
     if (!S.notes.length) return toast('Write a note first.');
-    const name = await window.desktop.saveFeedback(feedbackName(S.from), JSON.stringify(feedbackFile({ version: await window.desktop.version(), from: S.from, notes: S.notes }), null, 2)).catch(() => null);
+    const name = await window.desktop.saveFeedback(feedbackName(), JSON.stringify(feedbackFile({ version: await window.desktop.version(), notes: S.notes }), null, 2)).catch(() => null);
     if (name === null) return toast('That file could not be saved. Try another folder.');
     if (!name) return;
     save(); toast(`Saved ${name}. Send that file on.`);
@@ -358,11 +373,10 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset;
   if (t.id === 'fbkind') { fb.kind = t.value; return; }
-  if (t.id === 'fbname') { S.from = t.value; save(); return; }
   const n = Math.max(0, +t.value || 0);
   if (t.id === 'variant') { S.variant = t.value; S.cands = []; S.keep = {}; await load(); }
   else if (d.money) S.money[d.money] = n;
-  else if (d.rate) S.rates[d.rate] = n;
+  else if (d.rate) { S.rates[d.rate] = n; S.synced = null; }
   else if (t.id === 'reserve') S.reserve = n;
   else if (t.id === 'keep') S.keep[row().slot] = t.checked;
   else if (t.id === 'cap') S.caps[row().slot] = n;

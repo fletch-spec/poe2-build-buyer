@@ -18,6 +18,16 @@ ipcMain.handle('read-number', (_e, dataUrl) => {
   return readNumber(Buffer.from(dataUrl.split(',')[1], 'base64'));
 });
 
+// Exchange rates from poe2scout.com, which offers its API to other apps. Asked for only when Sync rates is pressed.
+let rates = { at: 0, leagues: null };
+ipcMain.handle('rates', async () => {
+  if (rates.leagues && Date.now() - rates.at < 5 * 60e3) return rates.leagues;
+  const r = await fetch('https://api.poe2scout.com/poe2/Leagues', { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(10e3) });
+  if (!r.ok) throw new Error(`Rates: ${r.status}`);
+  rates = { at: Date.now(), leagues: await r.json() };
+  return rates.leagues;
+});
+
 ipcMain.handle('version', () => app.getVersion());
 ipcMain.handle('save-feedback', async (e, name, text) => {
   const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {

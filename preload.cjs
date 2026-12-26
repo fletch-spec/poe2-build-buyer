@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('desktop', {
   tradeCover: () => ipcRenderer.invoke('trade-cover'),
   onTradeFeedback: (fn) => ipcRenderer.on('trade-feedback', (_e, r) => fn(r)),
   saveFeedback: (name, text) => ipcRenderer.invoke('save-feedback', name, text),
+  rates: () => ipcRenderer.invoke('rates'),
   version: () => ipcRenderer.invoke('version'),
   onTradeState: (fn) => ipcRenderer.on('trade-state', (_e, s) => fn(s)),
 });

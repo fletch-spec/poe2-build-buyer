@@ -17,7 +17,7 @@ The first run downloads Electron.
 2. **Gear**: pick a slot, press **Search trade site**, then paste copied items under **Compare listings** with their prices.
 3. **Buy list**: shows the best set of listings within the budget.
 
-**Give feedback** in the title bar opens a note form. Hold Ctrl and right-click anything to attach it to the note. Your notes save as one JSON file to pass on. Nothing is sent for you.
+**Give feedback** in the title bar opens a note form. Hold Ctrl and right-click anything to attach it to the note. Notes collect in a list, and **Export** saves them as one JSON file to pass on. Nothing is sent for you.
 
 ## Limits
 
@@ -25,7 +25,7 @@ The first run downloads Electron.
 - Resistance, attribute and life changes come from flat mods only.
 - The app makes no requests to poe.ninja, Mobalytics or the trade API. Trade pages open in a pane inside the app, which it never reads. It only hides the parts around the results, and **Full page** brings them back.
 - Item pictures load from the game's image server. Items missing from the Exiled Exchange 2 data show as text.
-- Prices and currency rates are typed in by hand.
+- Prices are typed in by hand. Rates can be typed in too, or filled by **Sync rates**, which asks [poe2scout.com](https://poe2scout.com) for the league's exalted and chaos rates only when pressed.
 
 ## Code
 
