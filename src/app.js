@@ -1,4 +1,5 @@
 import * as core from './core.js';
+import * as store from './store.js';
 import { iconFor } from './icons.js';
 import { describe, refLabel, appendNotes } from './feedback.js';
 
@@ -6,19 +7,12 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const fmt = (n, d = 1) => (Number.isFinite(n) ? String(+n.toFixed(d)) : '?');
 const pct = (n) => Math.round(n * 100) + '%';
-const KEY = 'build-buyer-1';
 const CUR = { div: 'Divine', ex: 'Exalted', chaos: 'Chaos' };
 const SHARE = { Amulet: 0.25, Gloves: 0.15, 'Ring 1': 0.15, 'Body Armour': 0.15, 'Ring 2': 0.1, Boots: 0.1, Helmet: 0.1, 'Weapon 1': 0.1, 'Weapon 2': 0.1, Belt: 0.05 };
 
-const S = {
-  pob: '', guideName: '', variants: {}, league: 'Conquerors of Wraeclast', variant: '',
-  money: { div: 100, ex: 0, chaos: 0 }, rates: { ex: 300, chaos: 0 }, reserve: 6,
-  keep: {}, caps: {}, cands: [], boxes: {}, tab: 'gear', slot: '', split: 0.45, fullPage: false, notes: [], removed: [], synced: null,
-};
-try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* start fresh */ }
-if (S.tab === 'setup') S.tab = 'gear'; // setup was a tab once
+const S = store.openStore(localStorage.getItem(store.KEY), localStorage.getItem(store.OLD_KEY));
 let saveFailed = false;
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { if (!saveFailed) toast('Could not save. Changes will be lost when you close the app.'); saveFailed = true; } };
+const save = () => { try { localStorage.setItem(store.KEY, JSON.stringify(S)); } catch { if (!saveFailed) toast('Could not save. Changes will be lost when you close the app.'); saveFailed = true; } };
 
 window.desktop.onUpdate((version) => {
   $('#update').hidden = false;
@@ -41,9 +35,16 @@ const usedIn = (item) => item?.rarity === 'UNIQUE' ? Object.keys(S.variants).fil
 const kept = (r) => S.keep[r.slot] ?? (r.score >= 0.999 || core.isMirror(r.item) || (r.score < 1 && usedIn(r.item).length > 0));
 const live = () => rows.filter((r) => !kept(r));
 
+const labelOf = (b) => `Level ${b.level} ${b.cls}`;
+let loads = 0;
 async function load() {
-  build = S.pob ? core.parseBuild(await core.decodePob(S.pob)) : null;
-  if (!S.variants[S.variant]) S.variant = Object.keys(S.variants)[0] || '';
+  const turn = ++loads;
+  let b = null, bad = '';
+  try { b = S.pob ? core.parseBuild(await core.decodePob(S.pob)) : null; } catch (e) { bad = e.message; }
+  if (turn !== loads) return; // a newer choice was made meanwhile
+  build = b;
+  if (b) S.me.is = labelOf(b);
+  if (bad) toast(bad);
   rows = build ? core.assign(build, core.targetsFrom(S.variants[S.variant] || [])) : [];
   if (!rows.some((r) => r.slot === S.slot)) S.slot = biggest()?.slot || rows[0]?.slot || '';
   search = {};
@@ -53,29 +54,38 @@ const biggest = () => live().filter((r) => SHARE[r.slot]).sort((a, b) => (1 - b.
 /* ---------- frame ---------- */
 function render() {
   const chip = (name, title, sub) => `<button class="chip" data-pop="${name}" aria-haspopup="dialog" aria-expanded="${pop === name}"><b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
-  $('#who').innerHTML = chip('build', build ? `Level ${build.level} ${build.cls}` : 'No build loaded', build ? 'Change build' : 'Add one here') + (S.variant ? chip('guide', S.guideName, `Change guide, on ${S.variant}`) : chip('guide', 'No guide loaded', 'Add one here'));
+  $('#who').innerHTML = chip('build', build ? store.charName(S.me) : S.me.name || 'No build loaded', !build ? 'Add one here' : S.me.name ? S.me.is : S.chars.length > 1 ? 'Change character' : 'Change build') + (S.guide ? chip('guide', S.guideName, S.variant ? `Change guide, on ${S.variant}` : 'No stages yet') : chip('guide', 'No guide loaded', 'Add one here'));
   $('#tabs').innerHTML = [['gear', 'Gear'], ['plan', 'Buy list']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('');
   $('#purse').innerHTML = `<label title="Your divine orbs. Click to change."><input id="balance" type="number" min="0" step="any" data-money="div" value="${esc(S.money.div)}" aria-label="Divine balance"> div</label>${chip('budget', `${fmt(spend())} to spend`, `${fmt(+S.reserve || 0)} held back`)}`;
   const top = $('.slots')?.scrollTop || 0;
   $('#view').innerHTML = S.tab === 'gear' ? gearView() : planView();
   if ($('.slots')) $('.slots').scrollTop = top;
-  if (pop === 'guide' || pop === 'budget') renderPop(); // the others hold text being typed
+  if (pop && pop !== 'feedback') renderPop(); // that one holds text being typed
   save();
 }
 
 /* ---------- dropdowns ---------- */
 const POPS = {
-  build: () => `<h2>Build</h2><p>Paste a Path of Building code. On poe.ninja, open the character and use its Path of Building export.</p>
+  build: () => `<h2>${build || S.chars.length > 1 ? 'Characters' : 'Your build'}</h2>
+${build || S.chars.length > 1 ? `<div class="picks">${S.chars.map((c) => pickView('char', c.id, c === S.me, store.charName(c), [c.name && c.is, S.guides.find((g) => g.id === c.guide)?.name || 'No guide'].filter(Boolean).join(', '))).join('')}</div>
+<div class="row"><label>Name <input id="charname" maxlength="40" value="${esc(S.me.name)}" placeholder="${esc(S.me.is || 'New character')}"></label>${removeView('rmchar', 'Remove it and its listings?')}</div>
+<h3>Load a build</h3>` : ''}<p>Paste a Path of Building code. On poe.ninja, open the character and use its Path of Building export.</p>
 <textarea id="pob" aria-label="Path of Building code" placeholder="Paste the code here" spellcheck="false"></textarea>
-<div class="row"><button class="main" data-act="pob">Load build</button></div>`,
+<div class="row">${build ? `<button class="main" data-act="pob">Update this character</button><button data-act="newchar">Add as new character</button>` : '<button class="main" data-act="pob">Load build</button>'}</div>`,
 
-  guide: () => `<h2>Guide</h2><p>Paste the Path of Building code of the build you want to copy.</p>
-<p>On Mobalytics that code holds only one stage. For the others, open a stage on the page, press Ctrl+A, Ctrl+C, then paste here. Repeat for each stage you want.</p>
-<textarea id="guidecode" aria-label="Guide's Path of Building code" placeholder="Paste the code or the copied page here" spellcheck="false"></textarea>
-<div class="row"><button class="main" data-act="guide">Load guide</button></div>${S.variant ? `
-<h3>Now using ${esc(S.guideName)}</h3>
-<div class="row"><label>Stage <select id="variant">${Object.keys(S.variants).map((v) => `<option ${v === S.variant ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-<span class="dim">${core.targetsFrom(S.variants[S.variant] || []).length} targets, ${esc(S.league)}</span></div>` : ''}`,
+  guide: () => {
+    const g = S.guide, names = Object.keys(S.variants), others = g ? S.chars.filter((c) => c !== S.me && c.guide === g.id).length : 0;
+    return `<h2>Guides</h2>
+${S.guides.length ? `<div class="picks">${S.guides.map((x) => { const n = Object.keys(x.variants).length; return pickView('guide', x.id, x === g, x.name, `${n || 'No'} ${n === 1 ? 'stage' : 'stages'}${n ? '' : ' yet'}`); }).join('')}</div>` : ''}
+${g ? `<div class="row"><label>Name <input id="guidename" maxlength="60" value="${esc(g.name)}"></label>${removeView('rmguide', others ? `Remove it from ${others + 1} characters?` : 'Remove it and its listings?')}</div>` : ''}
+${names.length ? `<div class="row"><label>Stage <select id="variant">${names.map((v) => `<option ${v === S.variant ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+<span class="dim">${core.targetsFrom(S.variants[S.variant]).length} targets, ${esc(S.league)}</span></div>` : ''}
+<h3>Add a guide</h3><p>Paste its Path of Building code, or the link to a Mobalytics guide.</p>
+<textarea id="guidecode" aria-label="Guide's code or link" placeholder="Paste the code or link here" spellcheck="false"></textarea>
+<div class="row"><button class="main" data-act="guide">Add guide</button></div>
+<h3>Add stages from its page</h3><p>Mobalytics codes hold only one stage. For the others, open a stage on the guide's page, press Ctrl+A, then Ctrl+C, then come back and add it. Repeat for each stage you want.</p>
+<div class="row">${g?.url ? '<button data-act="openguide">Open guide</button>' : ''}<button ${g?.url && !names.length ? 'class="main"' : ''} data-act="stage">Add copied stage</button></div>`;
+  },
 
   budget: () => `<h2>Budget</h2><p>Rates change daily. Check them before a big purchase. Currency with no rate is not counted.</p>
 <div class="fields">${['ex', 'chaos'].map((c) => `<label>${CUR[c]} <input id="money-${c}" type="number" min="0" step="any" data-money="${c}" value="${esc(S.money[c])}"></label>
@@ -98,6 +108,11 @@ ${S.notes.length ? `<div class="notes">${S.notes.map((n) => `<div><div><b>${esc(
 <div class="row"><button class="main" data-act="export">Export</button></div>
 <p>Export adds new notes to build-buyer-feedback.json in Downloads, ready to send on. Nothing is sent for you. It holds your notes, what you pointed at, and which build and guide were open.</p>`,
 };
+const pickView = (kind, id, on, name, sub) => `<button data-${kind}="${esc(id)}" aria-current="${on}"><b>${esc(name)}</b><span>${esc(sub)}</span></button>`;
+/** Removing takes a second press on the same button. */
+let armed = '';
+const removeView = (act, question) => `<button class="link${armed === act ? ' bad' : ''}" data-act="${act}">${esc(armed === act ? question : 'Remove')}</button>`;
+const sure = (act) => { if (armed === act) { armed = ''; return false; } armed = act; renderPop(); $(`[data-act=${act}]`).focus({ preventScroll: true }); return true; };
 const fb = { text: '', kind: 'Problem', ref: null };
 let syncing = false;
 let pop = '';
@@ -116,7 +131,7 @@ function renderPop() {
   box.scrollTop = y;
 }
 async function openPop(name, at = null) {
-  pop = name; popAt = at;
+  pop = name; popAt = at; armed = '';
   $('#pop').hidden = false;
   $('#pop').scrollTop = 0;
   renderPop();
@@ -261,8 +276,8 @@ const effect = (k) => {
 /** Shown until there is both a build and a guide to compare it with. */
 function startView() {
   const step = (name, title, text, done) => `<li class="${done ? 'done' : ''}"><div><h3>${title}</h3><p class="dim">${esc(done || text)}</p></div><button class="${done ? '' : 'main'}" data-pop="${name}">${done ? 'Change' : 'Load'}</button></li>`;
-  return `<div class="empty"><h2>Load your build and a guide</h2><ol class="start">${step('build', 'Your build', 'What you wear now, from a Path of Building code.', build && `Level ${build.level} ${build.cls}`)}
-${step('guide', 'A guide', 'What you are working towards, from a Path of Building code or a copied guide page.', S.variant && S.guideName)}</ol></div>`;
+  return `<div class="empty"><h2>Load your build and a guide</h2><ol class="start">${step('build', 'Your build', 'What you wear now, from a Path of Building code.', build && store.charName(S.me))}
+${step('guide', 'A guide', S.guide ? `${S.guideName} has no stages yet.` : 'What you are working towards, from a Path of Building code or a Mobalytics link.', S.variant && S.guideName)}</ol></div>`;
 }
 
 /* ---------- plan ---------- */
@@ -319,43 +334,65 @@ setSplit(S.split);
 
 /* ---------- actions ---------- */
 const row = () => rows.find((r) => r.slot === S.slot) || rows[0];
-async function setGuide(g) {
-  Object.assign(S, g, { cands: [], keep: {}, caps: {} });
-  if ($('#guidecode')) $('#guidecode').value = '';
-  await load(); render();
+/** Read a pasted code first, so a bad one changes nothing. */
+async function loadBuild(asNew) {
+  const code = $('#pob').value.trim();
+  if (!code) return toast('Paste a Path of Building code first.');
+  try { core.parseBuild(await core.decodePob(code)); } catch (e) { return toast(e.message); }
+  if (asNew) store.addChar(S); else store.clearTicks(S);
+  S.pob = code; S.tab = 'gear';
+  $('#pob').value = '';
+  closePop(); await load(); render();
+  toast(asNew ? 'Character added' : 'Build loaded');
 }
 /** What a copied guide page says about itself: its title, and the stage tab that was open. */
 function aboutPage(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html'), text = (q) => doc.querySelector(q)?.textContent.replace(/\s+/g, ' ').trim() || '';
   return { name: core.guideTitle(text('h1')), stage: text('[role="tab"][aria-selected="true"]').slice(0, 60) };
 }
-/** Stages of the same guide collect together. Pasting one again replaces it. */
-async function loadLinks(links, { name = '', stage = '' } = {}) {
-  name ||= 'My guide';
-  const mine = S.guideName === name ? S.variants : {};
-  let i = 1; while (!stage && mine[`Stage ${i}`]) i++;
-  stage ||= `Stage ${i}`;
-  await setGuide({ variants: { ...mine, [stage]: links.map((l) => l.query) }, guideName: name, league: links[0].league, variant: stage });
-  toast(`${stage}: ${links.length} targets read from the guide`);
+/** Read one stage from a copied guide page. Its address, when the clipboard has it, says which guide it belongs to. */
+async function addPage(html, url) {
+  const links = await core.decodeTradeLinks(html);
+  if (!links.length) return toast(/\/trade2?\/search\/poe2\//.test(html) ? 'Those trade links are damaged. Copy the guide page again.' : 'No guide stage is copied. On the guide\'s page, press Ctrl+A, then Ctrl+C, then try again.');
+  const { name, stage } = aboutPage(html);
+  const added = store.addStage(S, links.map((l) => l.query), { title: name, stage, url: store.guideUrl(url), league: links[0].league });
+  await load(); render();
+  toast(`${added}: ${links.length} targets read from the guide`);
 }
 
 const acts = {
-  async pob() {
-    if (!$('#pob').value.trim()) return toast('Paste a Path of Building code first.');
-    const old = S.pob; S.pob = $('#pob').value;
-    try { await load(); S.cands = []; S.keep = {}; S.tab = 'gear'; closePop(); render(); toast('Build loaded'); } catch (e) { S.pob = old; await load(); toast(e.message); }
+  pob: () => loadBuild(false),
+  newchar: () => loadBuild(true),
+  async rmchar() {
+    if (sure('rmchar')) return;
+    store.removeChar(S); closePop(); await load(); render(); toast('Character removed');
   },
   async guide() {
-    const text = $('#guidecode').value;
-    if (!text.trim()) return toast('Paste a Path of Building code first.');
-    const links = await core.decodeTradeLinks(text);
-    if (links.length) return loadLinks(links);
+    const text = $('#guidecode').value.trim(), url = store.guideUrl(text);
+    if (!text) return toast('Paste a code or link first.');
+    if (/H4sI/.test(text)) return addPage(text, '');
+    if (url) {
+      store.addGuideUrl(S, url);
+      $('#guidecode').value = '';
+      await load(); render();
+      window.open(url);
+      return toast('Guide opened in your browser. Copy a stage there, then press Add copied stage.');
+    }
     let g;
     try { g = core.guideFromPob(await core.decodePob(text)); } catch (e) { return toast(e.message); }
-    await setGuide({ guideName: g.name, variants: g.variants, variant: g.stage });
-    const n = Object.keys(g.variants).length;
-    if (n === 1) closePop();
-    toast(n === 1 ? 'Guide loaded. That code holds one gear set, so there is one stage.' : `Guide loaded with ${n} stages. Pick one from the list.`);
+    const isNew = store.addGuide(S, g), n = Object.keys(g.variants).length;
+    $('#guidecode').value = '';
+    await load(); render();
+    toast(!isNew ? `You already have this guide, as ${S.guideName}.` : n === 1 ? 'Guide added. That code holds one gear set, so there is one stage.' : `Guide added with ${n} stages. Pick one from the list.`);
+  },
+  openguide() { window.open(S.guide.url); },
+  async stage() {
+    const c = await window.desktop.copied().catch(() => null);
+    return c ? addPage(`${c.html}\n${c.text}`, c.url) : toast('The clipboard could not be read. Press Ctrl+V here instead.');
+  },
+  async rmguide() {
+    if (sure('rmguide')) return;
+    store.removeGuide(S); await load(); render(); toast('Guide removed');
   },
   async search() {
     const r = row(), s = searchOf(r);
@@ -388,7 +425,7 @@ const acts = {
   async note() {
     const version = await window.desktop.version(); // before the check, so a double press cannot add a blank note
     if (!fb.text.trim()) return toast('Write a note first.');
-    S.notes.push({ id: crypto.randomUUID().slice(0, 8), version, at: new Date().toISOString(), kind: fb.kind, text: fb.text.trim(), ...(fb.ref ? { where: fb.ref } : {}), using: { build: build ? `Level ${build.level} ${build.cls}` : '', guide: S.guideName, stage: S.variant, league: S.league } });
+    S.notes.push({ id: crypto.randomUUID().slice(0, 8), version, at: new Date().toISOString(), kind: fb.kind, text: fb.text.trim(), ...(fb.ref ? { where: fb.ref } : {}), using: { build: build ? labelOf(build) : '', guide: S.guideName, stage: S.variant, league: S.league } });
     fb.text = ''; fb.ref = null;
     save(); renderPop(); $('#fbtext').focus();
   },
@@ -411,19 +448,24 @@ const acts = {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
+  if (d.act !== armed) armed = '';
   if (d.trade) { if (d.trade === 'view') { S.fullPage = !S.fullPage; tradeView(); save(); } else window.desktop.tradeDo(d.trade); return; }
   if (d.pop) { if (pop === d.pop) closePop(); else openPop(d.pop); return; }
   if (d.note) { S.notes = S.notes.filter((n) => n.id !== d.note); S.removed.push(d.note); save(); renderPop(); return; }
   if (d.tab) { S.tab = d.tab; render(); $('main').scrollTop = 0; }
   else if (d.slot) { S.slot = d.slot; S.tab = 'gear'; render(); $('.detail').scrollTop = 0; }
   else if (d.del) { S.cands = S.cands.filter((c) => c.id !== +d.del); render(); }
+  else if (d.guide) { S.me.guide = d.guide; await load(); render(); }
+  else if (d.char) { S.char = d.char; closePop(); await load(); render(); }
   else if (d.act) await acts[d.act]();
 });
 document.addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset;
   if (t.id === 'fbkind') { fb.kind = t.value; return; }
   const n = Math.max(0, +t.value || 0);
-  if (t.id === 'variant') { S.variant = t.value; S.cands = []; S.keep = {}; await load(); }
+  if (t.id === 'variant') { S.variant = t.value; await load(); }
+  else if (t.id === 'charname') S.me.name = t.value.trim();
+  else if (t.id === 'guidename') { S.guide.name = store.uniqueGuideName(S, t.value, S.guide); S.guide.auto = false; }
   else if (d.money) S.money[d.money] = n;
   else if (d.rate) { S.rates[d.rate] = n; S.synced = null; }
   else if (t.id === 'reserve') S.reserve = n;
@@ -469,8 +511,7 @@ document.addEventListener('paste', async (e) => {
   if (pop === 'guide' && (!typing || e.target.id === 'guidecode')) {
     if (/\/trade2?\/search\/poe2\/[^/\s"'<>]+\/H4sI/.test(html)) {
       e.preventDefault();
-      const links = await core.decodeTradeLinks(html);
-      return links.length ? loadLinks(links, aboutPage(html)) : toast('Those trade links are damaged. Copy the guide page again.');
+      return addPage(html, (await window.desktop.copied().catch(() => null))?.url);
     }
   }
   if (typing || (pop !== 'guide' && pop !== 'build')) return;
@@ -491,5 +532,5 @@ document.addEventListener('pointerup', (e) => {
   save(); renderPop();
 });
 
-try { await load(); } catch (e) { S.pob = ''; await load(); toast(e.message); }
+await load();
 render();

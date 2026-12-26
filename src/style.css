@@ -117,3 +117,4 @@ main>.empty{margin:28px auto;max-width:560px}
 @container(max-width:600px){.slots{padding:12px}.plan,.detail{padding-inline:16px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .start{list-style:none;margin:0;padding:0;display:grid;width:100%;text-align:left}.start li{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:14px 0;border-top:1px solid var(--bronze-dim)}.start li.done h3{color:var(--dim)}
+.picks{display:grid;gap:4px;max-height:232px;overflow:auto;padding:1px}.picks button{text-align:left;padding:6px 12px;min-width:0;white-space:normal}.picks b{display:block;font:17px/1.25 var(--caps);color:var(--gold)}.picks span{color:var(--dim);font-size:15px}.picks [aria-current=true]{border-color:#b8964e;background:linear-gradient(#4a3a1c,#2a200f)}.picks [aria-current=true] span{color:var(--ink)}#charname,#guidename{width:230px}button.link.bad{color:var(--bad)}
